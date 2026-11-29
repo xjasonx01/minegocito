@@ -175,7 +175,7 @@ export function BusinessView({ business, onBack }: Props) {
         ) : (
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {business.products.map((p) => (
-              <ProductCard key={p.id} product={p} qty={cart.qtyOf(p.id)} onAdd={cart.add} onSetQty={cart.setQty} />
+              <ProductCard key={p.id} product={p} currency={business.currency} qty={cart.qtyOf(p.id)} onAdd={cart.add} onSetQty={cart.setQty} />
             ))}
           </div>
         )}
@@ -192,7 +192,7 @@ export function BusinessView({ business, onBack }: Props) {
             <ShoppingCart className="mr-2 h-5 w-5" />
             {cart.count} {cart.count === 1 ? t('cartItemSingular') : t('cartItemsPlural')}
             <span aria-hidden>·</span>
-            {formatPrice(cart.total)}
+            {formatPrice(cart.total, business.currency)}
             <span className="ml-1 hidden sm:inline">· {t('cartViewOrder')}</span>
           </Button>
         </div>
@@ -209,11 +209,13 @@ export function BusinessView({ business, onBack }: Props) {
 // dueño definió; si no definió stock, el producto es único (máximo 1).
 function ProductCard({
   product,
+  currency,
   qty,
   onAdd,
   onSetQty,
 }: {
   product: Product
+  currency: string
   qty: number
   onAdd: (item: { productId: string; name: string; price: number }, qty?: number, max?: number) => void
   onSetQty: (productId: string, qty: number, max?: number) => void
@@ -254,7 +256,7 @@ function ProductCard({
       <CardContent className="flex flex-1 flex-col space-y-1 p-4">
         <div className="flex items-start justify-between gap-2">
           <h3 className="font-semibold leading-snug">{name}</h3>
-          <span className="whitespace-nowrap font-bold text-amber-600">{formatPrice(product.price)}</span>
+          <span className="whitespace-nowrap font-bold text-amber-600">{formatPrice(product.price, currency)}</span>
         </div>
         {pick(lang, product.description, product.descriptionEn) && (
           <p className="text-xs leading-relaxed text-muted-foreground">

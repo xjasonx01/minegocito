@@ -5,6 +5,9 @@ import { uniqueSlug, slugify } from '@/lib/admin-api'
 
 export const dynamic = 'force-dynamic'
 
+// Monedas admitidas para vender (el dueño la elige al crear su negocio)
+const VALID_CURRENCIES = ['CUP', 'USD', 'EUR']
+
 // Campos que el dueño puede definir en su negocio.
 // rating/featured/active inicial los controla el desarrollador; el dueño
 // decide si su negocio está publicado mediante el campo active.
@@ -12,6 +15,7 @@ const OWNER_FIELDS = [
   'name',
   'description',
   'categoryId',
+  'currency',
   'municipalityId',
   'address',
   'phone',
@@ -58,6 +62,10 @@ function buildData(body: Record<string, unknown>): Record<string, unknown> {
   if (body.name !== undefined) data.name = cleanText(body.name, 120)
   if (body.description !== undefined) data.description = cleanText(body.description, 3000)
   if (body.categoryId !== undefined) data.categoryId = cleanText(body.categoryId, 64)
+  // Moneda de venta: solo se aceptan CUP, USD y EUR (por defecto CUP)
+  if (body.currency !== undefined) {
+    data.currency = VALID_CURRENCIES.includes(String(body.currency)) ? String(body.currency) : 'CUP'
+  }
   if (body.municipalityId !== undefined) data.municipalityId = cleanText(body.municipalityId, 64)
   if (body.address !== undefined) data.address = optional(body.address, 300)
   if (body.phone !== undefined) data.phone = optional(body.phone, 40)
@@ -111,6 +119,7 @@ export async function POST(req: NextRequest) {
         description: String(data.description),
         categoryId: String(data.categoryId),
         municipalityId: String(data.municipalityId),
+        currency: typeof data.currency === 'string' ? data.currency : 'CUP',
         address: data.address as string | null,
         phone: data.phone as string | null,
         whatsapp: data.whatsapp as string | null,

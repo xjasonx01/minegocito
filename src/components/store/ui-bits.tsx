@@ -133,7 +133,7 @@ export function BusinessCard({ business, onOpen }: { business: Business; onOpen:
           </span>
           {minPrice !== null && (
             <span className="font-medium text-foreground">
-              {t('priceFrom')}: {formatPrice(minPrice)}
+              {t('priceFrom')}: {formatPrice(minPrice, business.currency)}
             </span>
           )}
         </div>

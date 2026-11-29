@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Check, ClipboardList, ExternalLink, Loader2, Lock, MapPin, Package, Pencil, Plus,
+  Check, ClipboardList, ExternalLink, Loader2, Lock, MapPin, Minus, Package, Pencil, Plus,
   Settings2, Store, Trash2, X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -26,6 +26,7 @@ import { useToast } from '@/hooks/use-toast'
 import { useLang } from '@/lib/lang-context'
 import { ImageUpload } from '@/components/store/image-upload'
 import { MapPreview } from '@/components/store/map-preview'
+import { PasswordInput } from '@/components/store/password-input'
 import { parseLatLng } from '@/components/store/maps'
 import { navigate } from '@/components/store/ui-bits'
 import { formatPrice, pick, type Business, type Category, type Product, type Province } from '@/components/store/types'
@@ -168,7 +169,7 @@ function OwnerLogin({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="owner-pass">{t('password')}</Label>
-              <Input id="owner-pass" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              <PasswordInput id="owner-pass" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </div>
             <Button type="submit" className="w-full bg-amber-600 hover:bg-amber-700" disabled={busy}>
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {t('signIn')}
@@ -288,7 +289,7 @@ function OwnerDashboard({
           </Card>
 
           {/* Bandeja de pedidos: los compradores que pulsan "Comprar por WhatsApp" */}
-          <OrdersCard onChanged={reload} toast={toast} t={t} />
+          <OrdersCard business={business} onChanged={reload} toast={toast} t={t} />
 
           {/* Formulario de edición */}
           <BusinessForm
@@ -327,7 +328,7 @@ function OwnerDashboard({
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{p.name}</p>
                       <p className="text-xs text-muted-foreground">
-                        {formatPrice(p.price)} ·{' '}
+                        {formatPrice(p.price, business.currency)} ·{' '}
                         {p.stock == null
                           ? t('stockUnique')
                           : p.stock === 0
@@ -357,6 +358,7 @@ function OwnerDashboard({
       {productDialog.open && (
         <ProductFormDialog
           product={productDialog.editing}
+          currency={business?.currency ?? 'CUP'}
           onClose={() => setProductDialog({ open: false, editing: null })}
           onSaved={async () => {
             setProductDialog({ open: false, editing: null })
@@ -390,8 +392,9 @@ function OwnerDashboard({
 // ---------- Bandeja de pedidos ----------
 // Los pedidos llegan cuando un comprador pulsa "Comprar por WhatsApp":
 // el navegador del comprador los registra en /api/public/orders y aquí
-// el dueño los marca como concretados (descuenta el stock del catálogo)
-// o descartados (no toca el stock).
+// el dueño ve qué quería cada comprador, ajusta lo que realmente vendió
+// (cantidades, quitar o agregar productos) y al aceptar se descuenta del
+// catálogo exactamente esa lista. Descartar no toca el stock.
 type OrderItemRow = { productId: string; name: string; price: number; qty: number }
 
 type OrderRow = {
@@ -431,8 +434,9 @@ const ORDER_STATUS_BADGE: Record<string, string> = {
 }
 
 function OrdersCard({
-  onChanged, toast, t,
+  business, onChanged, toast, t,
 }: {
+  business: Business
   onChanged: () => Promise<void>
   toast: ReturnType<typeof useToast>['toast']
   t: (key: Parameters<ReturnType<typeof useLang>['t']>[0]) => string
@@ -441,7 +445,7 @@ function OrdersCard({
   const [orders, setOrders] = useState<OrderRow[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
-  const [confirmOrder, setConfirmOrder] = useState<OrderRow | null>(null)
+  const [adjustOrder, setAdjustOrder] = useState<OrderRow | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -473,16 +477,14 @@ function OrdersCard({
     }
   }, [])
 
-  async function mark(id: string, action: 'concretado' | 'cancelado') {
+  // Descartar: el comprador no concretó, el stock no cambia.
+  async function discard(id: string) {
     if (busyId) return
     setBusyId(id)
     try {
-      await api(`/api/owner/orders/${id}`, 'PATCH', { action })
-      toast({ description: action === 'concretado' ? t('orderDoneOk') : t('orderCancelledOk') })
-      setConfirmOrder(null)
+      await api(`/api/owner/orders/${id}`, 'PATCH', { action: 'cancelado' })
+      toast({ description: t('orderCancelledOk') })
       await load()
-      // Concretar descuenta stock: sincroniza el catálogo y las fichas públicas.
-      if (action === 'concretado') await onChanged()
     } catch {
       toast({ description: t('errorSaving'), variant: 'destructive' })
     } finally {
@@ -531,7 +533,7 @@ function OrdersCard({
                     </Badge>
                     <span className="text-xs text-muted-foreground">{when}</span>
                   </div>
-                  <span className="text-sm font-bold text-amber-600">{formatPrice(o.total)}</span>
+                  <span className="text-sm font-bold text-amber-600">{formatPrice(o.total, business.currency)}</span>
                 </div>
                 <ul className="mt-2 space-y-1">
                   {items.map((i) => (
@@ -539,7 +541,7 @@ function OrdersCard({
                       <span className="min-w-0 truncate">
                         {i.qty} × {i.name || t('products')}
                       </span>
-                      <span className="shrink-0 text-muted-foreground">{formatPrice(i.price * i.qty)}</span>
+                      <span className="shrink-0 text-muted-foreground">{formatPrice(i.price * i.qty, business.currency)}</span>
                     </li>
                   ))}
                 </ul>
@@ -564,11 +566,11 @@ function OrdersCard({
                       size="sm"
                       className="bg-emerald-600 text-white hover:bg-emerald-700"
                       disabled={!!busyId}
-                      onClick={() => setConfirmOrder(o)}
+                      onClick={() => setAdjustOrder(o)}
                     >
                       <Check className="mr-1.5 h-4 w-4" /> {t('orderMarkDone')}
                     </Button>
-                    <Button size="sm" variant="outline" disabled={!!busyId} onClick={() => void mark(o.id, 'cancelado')}>
+                    <Button size="sm" variant="outline" disabled={!!busyId} onClick={() => void discard(o.id)}>
                       <X className="mr-1.5 h-4 w-4" /> {t('orderMarkCancelled')}
                     </Button>
                   </div>
@@ -579,26 +581,231 @@ function OrdersCard({
         </div>
       </CardContent>
 
-      {/* Confirmación al concretar: es la acción que descuenta el stock */}
-      <AlertDialog open={!!confirmOrder} onOpenChange={(o) => !o && setConfirmOrder(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('orderConfirmTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>{t('orderConfirmDesc')}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-emerald-600 hover:bg-emerald-700"
-              disabled={!!busyId}
-              onClick={() => confirmOrder && void mark(confirmOrder.id, 'concretado')}
-            >
-              {t('orderMarkDone')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {/* Diálogo para concretar: ajusta lo que realmente se vendió antes de
+          descontar el stock del catálogo */}
+      {adjustOrder && (
+        <ConfirmOrderDialog
+          order={adjustOrder}
+          business={business}
+          onClose={() => setAdjustOrder(null)}
+          onDone={async () => {
+            setAdjustOrder(null)
+            await load()
+            // Concretar descuenta stock: sincroniza el catálogo y las fichas públicas.
+            await onChanged()
+          }}
+          toast={toast}
+          t={t}
+        />
+      )}
     </Card>
+  )
+}
+
+// ---------- Diálogo: concretar pedido ajustando el stock ----------
+// Muestra los productos que el comprador pidió (snapshot del pedido) y deja
+// al dueño ajustar lo que realmente vendió: sumar o restar cantidades, quitar
+// filas y agregar otros productos del catálogo. Al aceptar se envía la lista
+// final al servidor, que la valida y descuenta exactamente ese stock.
+type AdjustItem = OrderItemRow & { /** Cantidad que el comprador pidió originalmente */ requested: number }
+
+function ConfirmOrderDialog({
+  order, business, onClose, onDone, toast, t,
+}: {
+  order: OrderRow
+  business: Business
+  onClose: () => void
+  onDone: () => Promise<void>
+  toast: ReturnType<typeof useToast>['toast']
+  t: (key: Parameters<ReturnType<typeof useLang>['t']>[0]) => string
+}) {
+  const currency = business.currency
+  const [busy, setBusy] = useState(false)
+  const [addId, setAddId] = useState('')
+  const [items, setItems] = useState<AdjustItem[]>(() =>
+    parseOrderItems(order.items).map((i) => ({
+      ...i,
+      // Nombre de respaldo por si el producto ya no está en el catálogo
+      name: i.name || business.products.find((p) => p.id === i.productId)?.name || t('products'),
+      requested: i.qty,
+    })),
+  )
+
+  const byId = useMemo(() => new Map(business.products.map((p) => [p.id, p])), [business.products])
+
+  // Tope por producto según el stock actual (único = 1). Para productos ya
+  // pedidos el tope nunca baja de la cantidad pedida: aunque el stock actual
+  // sea menor, el dueño puede tener unidades apartadas para ese comprador.
+  function capFor(item: AdjustItem): number {
+    const stock = byId.get(item.productId)?.stock
+    if (stock == null) return Math.max(1, item.qty)
+    return Math.max(stock, item.qty)
+  }
+
+  // Sumar o restar unidades de lo que realmente se vendió
+  function setQty(productId: string, qty: number) {
+    setItems((prev) =>
+      prev.map((i) =>
+        i.productId === productId
+          ? { ...i, qty: Math.min(Math.max(1, Math.round(qty)), capFor(i)) }
+          : i,
+      ),
+    )
+  }
+
+  // Quitar un producto del pedido: no se descontará de stock
+  function removeItem(productId: string) {
+    setItems((prev) => prev.filter((i) => i.productId !== productId))
+  }
+
+  // Agregar al pedido otro producto del catálogo (empieza en 1 unidad)
+  function addProduct(productId: string) {
+    const product = byId.get(productId)
+    if (!product || product.stock === 0) return
+    setAddId('')
+    setItems((prev) => {
+      if (prev.some((i) => i.productId === productId)) return prev
+      return [...prev, { productId, name: product.name, price: product.price, qty: 1, requested: 0 }]
+    })
+  }
+
+  const total = items.reduce((acc, i) => acc + i.price * i.qty, 0)
+
+  // Productos agregables: activos, con stock y que aún no estén en la lista
+  const addable = business.products.filter(
+    (p) => p.active && p.stock !== 0 && !items.some((i) => i.productId === p.id),
+  )
+
+  async function accept() {
+    if (busy || items.length === 0) return
+    setBusy(true)
+    try {
+      await api(`/api/owner/orders/${order.id}`, 'PATCH', {
+        action: 'concretado',
+        items: items.map((i) => ({ productId: i.productId, qty: i.qty })),
+      })
+      toast({ description: t('orderDoneOk') })
+      await onDone()
+    } catch {
+      toast({ description: t('errorSaving'), variant: 'destructive' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t('orderAdjustTitle')}</DialogTitle>
+          <DialogDescription>{t('orderAdjustDesc')}</DialogDescription>
+        </DialogHeader>
+
+        {items.length === 0 ? (
+          <p className="py-4 text-center text-sm text-muted-foreground">{t('orderAdjustEmpty')}</p>
+        ) : (
+          <ul className="space-y-2">
+            {items.map((i) => {
+              const cap = capFor(i)
+              const stock = byId.get(i.productId)?.stock
+              return (
+                <li key={i.productId} className="rounded-lg border p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold leading-snug">{i.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatPrice(i.price, currency)}
+                        {i.requested > 0 && i.requested !== i.qty && <> · {t('orderRequested')}: {i.requested}</>}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                      onClick={() => removeItem(i.productId)}
+                      aria-label={`${t('cartRemove')}: ${i.name}`}
+                      title={t('cartRemove')}
+                      disabled={busy}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="h-7 w-7"
+                        onClick={() => setQty(i.productId, i.qty - 1)}
+                        disabled={busy || i.qty <= 1}
+                        aria-label={t('cartDecrease')}
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </Button>
+                      <span className="w-8 text-center text-sm font-bold">{i.qty}</span>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="h-7 w-7"
+                        onClick={() => setQty(i.productId, i.qty + 1)}
+                        disabled={busy || i.qty >= cap}
+                        aria-label={i.qty >= cap ? t('stockMaxReached') : t('cartIncrease')}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                    <span className="text-sm font-bold text-amber-600">{formatPrice(i.price * i.qty, currency)}</span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {stock == null ? t('stockUniqueHint') : `${t('stockAvailableLabel')}: ${stock}`}
+                  </p>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+
+        {/* Agregar al pedido otros productos del catálogo */}
+        {addable.length > 0 && (
+          <div className="space-y-1.5">
+            <Label>{t('addProduct')}</Label>
+            <Select value={addId} onValueChange={(v) => addProduct(v)} disabled={busy}>
+              <SelectTrigger aria-label={t('orderAddProductPh')}>
+                <SelectValue placeholder={t('orderAddProductPh')} />
+              </SelectTrigger>
+              <SelectContent className="max-h-64">
+                {addable.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name} · {formatPrice(p.price, currency)}
+                    {p.stock != null ? ` · ${t('stockAvailableLabel')}: ${p.stock}` : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
+        {/* Total de la lista que se descontará */}
+        <div className="flex items-center justify-between text-base font-bold">
+          <span>{t('cartTotal')}</span>
+          <span className="text-amber-600">{formatPrice(total, currency)}</span>
+        </div>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+            {t('cancel')}
+          </Button>
+          <Button
+            type="button"
+            className="bg-emerald-600 text-white hover:bg-emerald-700"
+            disabled={busy || items.length === 0}
+            onClick={() => void accept()}
+          >
+            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
+            {t('orderAdjustAccept')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -621,6 +828,7 @@ function BusinessForm({
     name: business?.name ?? '',
     description: business?.description ?? '',
     categoryId: business?.categoryId ?? '',
+    currency: business?.currency ?? 'CUP',
     provinceId: business?.municipality.province.id ?? '',
     municipalityId: business?.municipalityId ?? '',
     address: business?.address ?? '',
@@ -701,6 +909,18 @@ function BusinessForm({
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t('bizCurrency')}</Label>
+                <Select value={form.currency} onValueChange={(v) => setForm({ ...form, currency: v })}>
+                  <SelectTrigger aria-label={t('bizCurrency')}><SelectValue /></SelectTrigger>
+                  <SelectContent className="max-h-64">
+                    <SelectItem value="CUP">{t('currencyCUP')}</SelectItem>
+                    <SelectItem value="USD">{t('currencyUSD')}</SelectItem>
+                    <SelectItem value="EUR">{t('currencyEUR')}</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">{t('bizCurrencyHint')}</p>
               </div>
               <div className="space-y-1.5">
                 <Label>{t('bizProvince')} *</Label>
@@ -841,9 +1061,10 @@ function BusinessForm({
 
 // ---------- Diálogo de producto ----------
 function ProductFormDialog({
-  product, onClose, onSaved, toast, t,
+  product, currency, onClose, onSaved, toast, t,
 }: {
   product: Product | null
+  currency: string
   onClose: () => void
   onSaved: () => Promise<void>
   toast: ReturnType<typeof useToast>['toast']
@@ -906,7 +1127,7 @@ function ProductFormDialog({
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="prod-price">{t('productPrice')} *</Label>
+              <Label htmlFor="prod-price">{t('productPrice')} ({currency}) *</Label>
               <Input id="prod-price" type="number" min={0} step={1} value={form.price} onChange={(e) => setForm({ ...form, price: Number(e.target.value) })} required />
             </div>
             <div className="space-y-1.5">
@@ -978,11 +1199,11 @@ function AccountCard({
         <form className="mt-4 grid max-w-md gap-3" onSubmit={submit}>
           <div className="space-y-1.5">
             <Label htmlFor="acc-cur">{t('currentPassword')}</Label>
-            <Input id="acc-cur" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
+            <PasswordInput id="acc-cur" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="acc-new">{t('newPassword')}</Label>
-            <Input id="acc-new" type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+            <PasswordInput id="acc-new" autoComplete="new-password" minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
           </div>
           <Button type="submit" variant="outline" className="justify-self-start" disabled={busy}>
             {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Lock className="mr-2 h-4 w-4" />}
