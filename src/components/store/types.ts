@@ -76,6 +76,8 @@ export type Business = {
   rating: number
   featured: boolean
   delivery: boolean
+  /** Moneda en la que el negocio vende sus productos: CUP | USD | EUR */
+  currency: string
   active: boolean
   sortOrder: number
   createdAt: string
@@ -112,7 +114,23 @@ export function pick(lang: string, es: string | null | undefined, en: string | n
   return es || ''
 }
 
-export function formatPrice(n: number): string {
+// Monedas admitidas para vender (el dueño la elige al crear su negocio)
+export const CURRENCIES = ['CUP', 'USD', 'EUR'] as const
+export type Currency = (typeof CURRENCIES)[number]
+
+export function isCurrency(v: unknown): v is Currency {
+  return typeof v === 'string' && (CURRENCIES as readonly string[]).includes(v)
+}
+
+export function formatPrice(n: number, currency: string = 'CUP'): string {
   const rounded = Math.round(n)
-  return `${rounded.toLocaleString('es-ES').replace(/,/g, '.')} CUP`
+  const amount = rounded.toLocaleString('es-ES').replace(/,/g, '.')
+  switch (currency) {
+    case 'USD':
+      return `$${amount}`
+    case 'EUR':
+      return `${amount} €`
+    default:
+      return `${amount} CUP`
+  }
 }
