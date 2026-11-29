@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { useToast } from '@/hooks/use-toast'
 import { useLang } from '@/lib/lang-context'
+import { PasswordInput } from '@/components/store/password-input'
 import { navigate } from '@/components/store/ui-bits'
 import { pick, type AdminData } from '@/components/store/types'
 
@@ -280,7 +281,7 @@ function DevLogin({ onOk }: { onOk: (email: string) => Promise<void> }) {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="dev-pass">{t('password')}</Label>
-              <Input id="dev-pass" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              <PasswordInput id="dev-pass" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </div>
             <Button type="submit" className="w-full bg-amber-600 hover:bg-amber-700" disabled={busy}>
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {t('signIn')}
@@ -540,7 +541,7 @@ function OwnerDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="new-owner-pass">{t('ownerPass')} *</Label>
-            <Input id="new-owner-pass" type="text" autoComplete="off" minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+            <PasswordInput id="new-owner-pass" autoComplete="new-password" minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>{t('cancel')}</Button>
@@ -644,11 +645,11 @@ function SettingsTab({ data, onReload }: { data: AdminData; onReload: () => Prom
           <form className="mt-4 space-y-3" onSubmit={changePassword}>
             <div className="space-y-1.5">
               <Label htmlFor="dev-cur">{t('currentPassword')}</Label>
-              <Input id="dev-cur" type="password" autoComplete="current-password" value={pass.currentPassword} onChange={(e) => setPass({ ...pass, currentPassword: e.target.value })} required />
+              <PasswordInput id="dev-cur" autoComplete="current-password" value={pass.currentPassword} onChange={(e) => setPass({ ...pass, currentPassword: e.target.value })} required />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="dev-new">{t('newPassword')}</Label>
-              <Input id="dev-new" type="password" autoComplete="new-password" minLength={8} value={pass.newPassword} onChange={(e) => setPass({ ...pass, newPassword: e.target.value })} required />
+              <PasswordInput id="dev-new" autoComplete="new-password" minLength={8} value={pass.newPassword} onChange={(e) => setPass({ ...pass, newPassword: e.target.value })} required />
             </div>
             <Button type="submit" variant="outline">
               <KeyRound className="mr-2 h-4 w-4" /> {t('changePassword')}
