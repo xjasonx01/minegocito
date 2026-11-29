@@ -60,10 +60,10 @@ export function CartSheet({ business, open, onOpenChange }: Props) {
     }
     lines.push('')
     for (const item of items) {
-      lines.push(`• ${item.qty} × ${item.name} — ${formatPrice(item.price * item.qty)}`)
+      lines.push(`• ${item.qty} × ${item.name} — ${formatPrice(item.price * item.qty, business.currency)}`)
     }
     lines.push('')
-    lines.push(`${lang === 'en' ? 'Total' : 'Total'}: ${formatPrice(total)}`)
+    lines.push(`${lang === 'en' ? 'Total' : 'Total'}: ${formatPrice(total, business.currency)}`)
     if (buyerName.trim()) {
       lines.push('')
       lines.push(`${lang === 'en' ? 'Name' : 'Nombre'}: ${buyerName.trim()}`)
@@ -187,7 +187,7 @@ export function CartSheet({ business, open, onOpenChange }: Props) {
                       </div>
                       <div className="mt-2 flex items-center justify-between gap-2">
                         <span className="text-xs text-muted-foreground">
-                          {formatPrice(item.price)} × {item.qty}
+                          {formatPrice(item.price, business.currency)} × {item.qty}
                         </span>
                         {/* Control de cantidad, con tope de stock */}
                         <div className="flex items-center gap-1">
@@ -224,7 +224,7 @@ export function CartSheet({ business, open, onOpenChange }: Props) {
                                 : `${t('stockRemaining')}: ${maxQty - item.qty}`}
                         </span>
                         <span className="text-sm font-bold text-amber-600">
-                          {formatPrice(item.price * item.qty)}
+                          {formatPrice(item.price * item.qty, business.currency)}
                         </span>
                       </div>
                     </li>
@@ -253,7 +253,7 @@ export function CartSheet({ business, open, onOpenChange }: Props) {
             <SheetFooter className="border-t">
               <div className="flex items-center justify-between text-base font-bold">
                 <span>{t('cartTotal')}</span>
-                <span className="text-amber-600">{formatPrice(total)}</span>
+                <span className="text-amber-600">{formatPrice(total, business.currency)}</span>
               </div>
               <Separator />
               {waNumber ? (

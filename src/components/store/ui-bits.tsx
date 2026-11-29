@@ -87,7 +87,7 @@ export function BusinessCard({ business, onOpen }: { business: Business; onOpen:
     >
       <div className="relative aspect-[16/9] w-full overflow-hidden bg-muted">
         {business.coverUrl ? (
-           
+          
           <img
             src={business.coverUrl}
             alt={business.name}
@@ -133,7 +133,7 @@ export function BusinessCard({ business, onOpen }: { business: Business; onOpen:
           </span>
           {minPrice !== null && (
             <span className="font-medium text-foreground">
-              {t('priceFrom')}: {formatPrice(minPrice)}
+              {t('priceFrom')}: {formatPrice(minPrice, business.currency)}
             </span>
           )}
         </div>
