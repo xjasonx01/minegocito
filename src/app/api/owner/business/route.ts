@@ -53,8 +53,8 @@ function parseCoord(v: unknown): number | null {
 function normalizeGroupUrl(v: unknown, base: string, max = 300): string | null {
   const s = cleanText(v, max)
   if (!s) return null
-  if (/^https?:\\/\\/i.test(s)) return s
-  return base + s.replace(/^@/, '').replace(/^\\//, '')
+  if (/^https?:\/\//i.test(s)) return s
+  return base + s.replace(/^@/, '').replace(/^\//, '')
 }
 
 function buildData(body: Record<string, unknown>): Record<string, unknown> {
