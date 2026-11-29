@@ -6,6 +6,8 @@ export const dynamic = 'force-dynamic'
 
 type OrderItem = { productId: string; name?: string; price?: number; qty: number }
 
+type IncomingItem = { productId?: unknown; qty?: unknown }
+
 // Decodifica el snapshot JSON de los productos de un pedido. Si el formato
 // no es válido se devuelve una lista vacía (el pedido se puede concretar
 // igualmente, solo que no descuenta stock).
@@ -26,9 +28,28 @@ function parseItems(raw: string): OrderItem[] {
   }
 }
 
+// Normaliza la lista ajustada que envía el dueño: productos que existen,
+// pertenecen a su negocio y cantidades enteras entre 1 y 999.
+function parseIncomingItems(raw: unknown): Array<{ productId: string; qty: number }> {
+  if (!Array.isArray(raw)) return []
+  const items: Array<{ productId: string; qty: number }> = []
+  for (const item of raw.slice(0, 100)) {
+    if (!item || typeof item !== 'object') continue
+    const productId = String((item as IncomingItem).productId ?? '')
+    const qty = Math.round(Number((item as IncomingItem).qty))
+    if (!productId || !Number.isFinite(qty) || qty < 1) continue
+    items.push({ productId, qty: Math.min(999, qty) })
+  }
+  return items
+}
+
 // Acciones del dueño sobre un pedido de su negocio:
 //  - concretado: la venta se realizó → descuenta el stock de cada producto
-//    pedido (un producto único/null pasa a 0 = agotado) y marca el pedido.
+//    vendido y marca el pedido. El dueño puede enviar en `items` la lista
+//    final ajustada (mismas cantidades, menos productos o productos extra
+//    del catálogo); si no la envía, se usa el snapshot original del pedido.
+//    En el registro del pedido queda guardada la lista final con el total
+//    recalculado.
 //  - cancelado: el comprador no concretó → no se toca el stock.
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const guard = await requireOwnerWithBusiness()
@@ -36,9 +57,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params
 
   let action = ''
+  let incoming: Array<{ productId: string; qty: number }> | null = null
   try {
     const body = await req.json()
     action = String(body.action || '')
+    if (body.items !== undefined) incoming = parseIncomingItems(body.items)
   } catch {
     return NextResponse.json({ error: 'bad_request' }, { status: 400 })
   }
@@ -57,17 +80,66 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   if (action === 'concretado') {
-    // Transacción: descuenta el stock y actualiza el pedido de forma atómica.
+    const original = parseItems(order.items)
+
+    // Precios y nombres del momento del pedido: lo que el comprador vio al
+    // pedir manda para los productos originales.
+    const snapshot = new Map(original.map((i) => [i.productId, i]))
+
+    // Productos del catálogo de este negocio (activos o no: un producto
+    // desactivado después del pedido puede haberse vendido igualmente).
+    const catalog = await db.product.findMany({ where: { businessId: guard.businessId } })
+    const byId = new Map(catalog.map((p) => [p.id, p]))
+
+    // Lista final: si el dueño no envió ajustes, se usa el snapshot tal cual.
+    const requested = incoming ?? original.map((i) => ({ productId: i.productId, qty: i.qty }))
+
+    // Guarda contra ids repetidos en la lista enviada.
+    const seen = new Set<string>()
+    const finalItems: Array<{ productId: string; name: string; price: number; qty: number }> = []
+    for (const item of requested) {
+      if (seen.has(item.productId)) continue
+      const product = byId.get(item.productId)
+      // Un producto eliminado del catálogo no entra en la venta final.
+      if (!product) continue
+      seen.add(item.productId)
+      const snap = snapshot.get(item.productId)
+      finalItems.push({
+        productId: product.id,
+        name: snap?.name || product.name,
+        price: snap?.price ?? product.price,
+        qty: item.qty,
+      })
+    }
+
+    // El registro del pedido refleja lo que realmente se vendió (si algún
+    // producto ya no existe, se conserva el snapshot original a modo de
+    // historial y el pedido se marca sin descontar nada de ese producto).
+    const recordItems = finalItems.length > 0
+      ? JSON.stringify(finalItems)
+      : JSON.stringify(original.map((i) => ({ ...i })))
+    const recordTotal = finalItems.reduce((acc, i) => acc + i.price * i.qty, 0)
+
+    // Transacción: descuenta el stock de la lista final y actualiza el
+    // pedido de forma atómica.
     await db.$transaction(async (tx) => {
-      for (const item of parseItems(order.items)) {
-        const product = await tx.product.findUnique({ where: { id: item.productId } })
-        // Un producto eliminado del catálogo no detiene el resto del pedido.
-        if (!product || product.businessId !== guard.businessId) continue
+      for (const item of finalItems) {
+        const product = byId.get(item.productId)
+        if (!product) continue
+        // Un producto único (stock null) pasa a 0 = agotado tras venderse;
+        // el stock nunca queda en negativo.
         const nextStock =
           product.stock == null ? 0 : Math.max(0, product.stock - item.qty)
         await tx.product.update({ where: { id: product.id }, data: { stock: nextStock } })
       }
-      await tx.order.update({ where: { id: order.id }, data: { status: 'concretado' } })
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          status: 'concretado',
+          items: recordItems,
+          total: finalItems.length > 0 ? recordTotal : order.total,
+        },
+      })
     })
   } else {
     await db.order.update({ where: { id: order.id }, data: { status: 'cancelado' } })
