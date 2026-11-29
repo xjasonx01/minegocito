@@ -91,6 +91,8 @@ model Business {
   rating        Float     @default(4.5)
   featured      Boolean   @default(false)
   delivery      Boolean   @default(false)
+  // Moneda en la que el dueño vende sus productos: CUP | USD | EUR
+  currency      String    @default("CUP")
   active        Boolean   @default(true)
   sortOrder     Int       @default(0)
   createdAt     DateTime  @default(now())
