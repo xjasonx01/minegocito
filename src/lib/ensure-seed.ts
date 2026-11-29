@@ -40,8 +40,14 @@ async function ensureBusinessColumns() {
   const columns: Array<[string, string]> = [
     ['whatsappGroup', 'TEXT'],
     ['telegramGroup', 'TEXT'],
+    // Moneda de venta del negocio (CUP | USD | EUR). Los negocios creados
+    // antes de esta versión quedan en CUP, la moneda por defecto.
+    ['currency', 'TEXT'],
   ]
   await ensureColumns('Business', columns, isPostgres)
+  // ALTER TABLE ADD COLUMN deja la columna vacía en las filas existentes:
+  // se rellenan con la moneda por defecto (idempotente).
+  await db.$executeRawUnsafe(`UPDATE "Business" SET "currency" = 'CUP' WHERE "currency" IS NULL`)
   // Stock de productos (null = producto único, se compra 1 sola vez;
   // 0 = agotado). Se añade de forma idempotente igual que las demás columnas.
   await ensureColumns('Product', [['stock', 'INTEGER']], isPostgres)
