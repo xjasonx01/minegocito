@@ -1,9 +1,30 @@
+'use client'
+
 // ---------- Bandeja de pedidos ----------
 // Los pedidos llegan cuando un comprador pulsa "Comprar por WhatsApp":
 // el navegador del comprador los registra en /api/public/orders y aquí
 // el dueño ve qué quería cada comprador, ajusta lo que realmente vendió
 // (cantidades, quitar o agregar productos) y al aceptar se descuenta del
 // catálogo exactamente esa lista. Descartar no toca el stock.
+//
+// Cada línea muestra su precio en la moneda del producto al pedirse y, si el
+// dueño configuró venta mayorista, el precio por unidad se recalcula con la
+// regla vigente del catálogo según la cantidad final confirmada.
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Check, ClipboardList, Loader2, Minus, Plus, Trash2, X } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useToast } from '@/hooks/use-toast'
+import { useLang } from '@/lib/lang-context'
+import { api } from '@/lib/api-client'
+import { isWholesaleApplied, unitPriceFor } from '@/lib/pricing'
+import { fillTemplate, formatPrice, formatTotalsByCurrency, type Business } from '@/components/store/types'
+
 type OrderItemRow = {
   productId: string
   name: string
@@ -53,7 +74,7 @@ const ORDER_STATUS_BADGE: Record<string, string> = {
   cancelado: 'bg-muted text-muted-foreground hover:bg-muted',
 }
 
-function OrdersCard({
+export function OrdersCard({
   business, onChanged, toast, t,
 }: {
   business: Business
