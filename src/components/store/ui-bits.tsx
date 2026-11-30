@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useLang } from '@/lib/lang-context'
-import { formatPrice, pick, type Business } from '@/components/store/types'
+import { formatPrice, formatTotalsByCurrency, pick, type Business } from '@/components/store/types'
 
 // ---------- Iconos de categoría ----------
 export const CATEGORY_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -77,7 +77,14 @@ export function useHashRoute(): Route {
 // ---------- Tarjeta de negocio ----------
 export function BusinessCard({ business, onOpen }: { business: Business; onOpen: (slug: string) => void }) {
   const { lang, t } = useLang()
-  const minPrice = business.products.length ? Math.min(...business.products.map((p) => p.price)) : null
+  // Cada producto puede venderse en su propia moneda: se muestra un "desde"
+  // por cada moneda presente en el catálogo (Ej.: Desde: 500 CUP + 2 USD).
+  const minByCurrency: Record<string, number> = {}
+  for (const p of business.products) {
+    const cur = p.currency || business.currency
+    if (minByCurrency[cur] == null || p.price < minByCurrency[cur]) minByCurrency[cur] = p.price
+  }
+  const hasPrices = Object.keys(minByCurrency).length > 0
   return (
     <button
       type="button"
@@ -87,7 +94,6 @@ export function BusinessCard({ business, onOpen }: { business: Business; onOpen:
     >
       <div className="relative aspect-[16/9] w-full overflow-hidden bg-muted">
         {business.coverUrl ? (
-           
           <img
             src={business.coverUrl}
             alt={business.name}
@@ -131,9 +137,9 @@ export function BusinessCard({ business, onOpen }: { business: Business; onOpen:
             <Package className="h-3.5 w-3.5" />
             {business.products.length} {t('productsCount')}
           </span>
-          {minPrice !== null && (
+          {hasPrices && (
             <span className="font-medium text-foreground">
-              {t('priceFrom')}: {formatPrice(minPrice, business.currency)}
+              {t('priceFrom')}: {formatTotalsByCurrency(minByCurrency)}
             </span>
           )}
         </div>
@@ -178,7 +184,7 @@ export function ContactButtons({ business }: { business: Business }) {
         <Button
           asChild
           variant="outline"
-          className="border-sky-600 text-sky-700 hover:bg-sky-50 hover:text-sky-800 dark:text-sky-400 dark:hover:bg-sky-950/40 dark:hover:text-sky-300"
+          className="border-sky-600 text-sky-700 hover:bg-sky-50 hover:text-sky-800 dark:text-sky-400 dark:hover:bg-emerald-950/40 dark:hover:text-sky-300"
         >
           <a href={business.telegramGroup} target="_blank" rel="noopener noreferrer">
             <Send className="mr-2 h-4 w-4" /> {t('telegramGroup')}
