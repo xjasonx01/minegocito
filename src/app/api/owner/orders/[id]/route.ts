@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireOwnerWithBusiness } from '@/lib/owner-api'
+import { unitPriceFor } from '@/lib/pricing'
 
 export const dynamic = 'force-dynamic'
 
@@ -96,7 +97,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     // Guarda contra ids repetidos en la lista enviada.
     const seen = new Set<string>()
-    const finalItems: Array<{ productId: string; name: string; price: number; qty: number }> = []
+    const finalItems: Array<{
+      productId: string
+      name: string
+      price: number
+      regularPrice: number
+      currency: string
+      qty: number
+    }> = []
     for (const item of requested) {
       if (seen.has(item.productId)) continue
       const product = byId.get(item.productId)
@@ -107,7 +115,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       finalItems.push({
         productId: product.id,
         name: snap?.name || product.name,
-        price: snap?.price ?? product.price,
+        // Precio unitario vigente para la CANTIDAD FINAL: si el dueño ajustó
+        // las cantidades, se vuelve a aplicar la regla mayorista del catálogo
+        // (bajar de N unidades quitaría el mayorista; subirlas lo aplicaría).
+        price: unitPriceFor(product, item.qty),
+        regularPrice: product.price,
+        currency: product.currency || 'CUP',
         qty: item.qty,
       })
     }
