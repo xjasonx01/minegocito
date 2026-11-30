@@ -13,6 +13,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, ClipboardList, Loader2, Minus, Plus, Trash2, X } from 'lucide-react'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -68,17 +72,29 @@ function parseOrderItems(raw: string): OrderItemRow[] {
   }
 }
 
+// Estilos del badge por estado. "concretado" es el nombre interno antiguo
+// de "vendido" (pedidos guardados antes de la renombración): se muestra
+// igual que "vendido" para que los pedidos viejos no se vean rotos.
 const ORDER_STATUS_BADGE: Record<string, string> = {
   pendiente: 'bg-amber-500 text-white hover:bg-amber-500',
+  vendido: 'bg-emerald-600 text-white hover:bg-emerald-600',
   concretado: 'bg-emerald-600 text-white hover:bg-emerald-600',
   cancelado: 'bg-muted text-muted-foreground hover:bg-muted',
 }
 
+// Un pedido está atendido cuando ya se marcó vendido o no vendido
+// (incluye el estado interno antiguo "concretado").
+function isProcessed(status: string): boolean {
+  return status !== 'pendiente'
+}
+
 export function OrdersCard({
-  business, onChanged, toast, t,
+  business, onChanged, onPendingCount, toast, t,
 }: {
   business: Business
   onChanged: () => Promise<void>
+  /** Informa al panel cuántos pedidos pendientes hay (badge de la pestaña) */
+  onPendingCount?: (count: number) => void
   toast: ReturnType<typeof useToast>['toast']
   t: (key: Parameters<ReturnType<typeof useLang>['t']>[0]) => string
 }) {
@@ -86,7 +102,10 @@ export function OrdersCard({
   const [orders, setOrders] = useState<OrderRow[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [cleaning, setCleaning] = useState(false)
   const [adjustOrder, setAdjustOrder] = useState<OrderRow | null>(null)
+  const [deleteOrder, setDeleteOrder] = useState<OrderRow | null>(null)
+  const [confirmClean, setConfirmClean] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -118,7 +137,7 @@ export function OrdersCard({
     }
   }, [])
 
-  // Descartar: el comprador no concretó, el stock no cambia.
+  // Descartar: el comprador no compró, el stock no cambia.
   async function discard(id: string) {
     if (busyId) return
     setBusyId(id)
@@ -133,17 +152,69 @@ export function OrdersCard({
     }
   }
 
-  const pendingCount = (orders ?? []).filter((o) => o.status === 'pendiente').length
+  // Eliminar un pedido ya atendido: lo saca de la bandeja para siempre.
+  // No toca el stock (el pendiente nunca lo descontó; el atendido ya lo hizo).
+  async function remove(id: string) {
+    if (busyId) return
+    setBusyId(id)
+    try {
+      await api(`/api/owner/orders/${id}`, 'DELETE')
+      toast({ description: t('orderDeleteOk') })
+      await load()
+    } catch {
+      toast({ description: t('errorSaving'), variant: 'destructive' })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  // Limpiar la bandeja: elimina todos los vendidos y no vendidos de golpe.
+  async function cleanProcessed() {
+    if (cleaning) return
+    setCleaning(true)
+    try {
+      await api('/api/owner/orders', 'DELETE')
+      toast({ description: t('ordersCleanOk') })
+      await load()
+    } catch {
+      toast({ description: t('errorSaving'), variant: 'destructive' })
+    } finally {
+      setCleaning(false)
+      setConfirmClean(false)
+    }
+  }
+
+  const list = orders ?? []
+  const pendingCount = list.filter((o) => o.status === 'pendiente').length
+  const processedCount = list.filter((o) => isProcessed(o.status)).length
+
+  // Avisa al panel del dueño cuántos pendientes hay (badge de la pestaña).
+  useEffect(() => {
+    onPendingCount?.(pendingCount)
+  }, [pendingCount, onPendingCount])
 
   return (
     <Card className="mt-6">
       <CardContent className="p-6">
-        <h2 className="flex items-center gap-2 text-lg font-bold">
-          <ClipboardList className="h-5 w-5 text-amber-600" /> {t('ordersTitle')}
-          {pendingCount > 0 && (
-            <Badge className="bg-amber-500 text-white hover:bg-amber-500">{pendingCount}</Badge>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-lg font-bold">
+            <ClipboardList className="h-5 w-5 text-amber-600" /> {t('ordersTitle')}
+            {pendingCount > 0 && (
+              <Badge className="bg-amber-500 text-white hover:bg-amber-500">{pendingCount}</Badge>
+            )}
+          </h2>
+          {processedCount > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+              disabled={cleaning || !!busyId}
+              onClick={() => setConfirmClean(true)}
+            >
+              <Trash2 className="mr-1.5 h-4 w-4" /> {t('ordersClean')}
+            </Button>
           )}
-        </h2>
+        </div>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t('ordersHint')}</p>
 
         <div className="mt-4 space-y-3">
@@ -153,7 +224,7 @@ export function OrdersCard({
           {orders && orders.length === 0 && (
             <p className="py-4 text-center text-sm text-muted-foreground">{t('ordersEmpty')}</p>
           )}
-          {(orders ?? []).map((o) => {
+          {list.map((o) => {
             const items = parseOrderItems(o.items)
             const when = new Date(o.createdAt).toLocaleString(lang === 'en' ? 'en-US' : 'es-CU', {
               dateStyle: 'medium',
@@ -167,7 +238,7 @@ export function OrdersCard({
               totals[cur] = (totals[cur] ?? 0) + i.price * i.qty
             }
             const statusLabel =
-              o.status === 'concretado'
+              o.status === 'vendido' || o.status === 'concretado'
                 ? t('orderStatusDone')
                 : o.status === 'cancelado'
                   ? t('orderStatusCancelled')
@@ -212,7 +283,7 @@ export function OrdersCard({
                     )}
                   </p>
                 )}
-                {o.status === 'pendiente' && (
+                {o.status === 'pendiente' ? (
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button
                       size="sm"
@@ -226,6 +297,21 @@ export function OrdersCard({
                       <X className="mr-1.5 h-4 w-4" /> {t('orderMarkCancelled')}
                     </Button>
                   </div>
+                ) : (
+                  /* Ya atendido (vendido o no vendido): el dueño puede
+                     eliminarlo de la bandeja cuando quiera despejarla */
+                  <div className="mt-3 flex justify-end">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                      disabled={!!busyId}
+                      onClick={() => setDeleteOrder(o)}
+                      aria-label={t('delete')}
+                    >
+                      <Trash2 className="mr-1.5 h-4 w-4" /> {t('delete')}
+                    </Button>
+                  </div>
                 )}
               </div>
             )
@@ -233,7 +319,7 @@ export function OrdersCard({
         </div>
       </CardContent>
 
-      {/* Diálogo para concretar: ajusta lo que realmente se vendió antes de
+      {/* Diálogo para vender: ajusta lo que realmente se vendió antes de
           descontar el stock del catálogo */}
       {adjustOrder && (
         <ConfirmOrderDialog
@@ -243,18 +329,66 @@ export function OrdersCard({
           onDone={async () => {
             setAdjustOrder(null)
             await load()
-            // Concretar descuenta stock: sincroniza el catálogo y las fichas públicas.
+            // Vender descuenta stock: sincroniza el catálogo y las fichas públicas.
             await onChanged()
           }}
           toast={toast}
           t={t}
         />
       )}
+
+      {/* Confirmación: eliminar un pedido atendido */}
+      <AlertDialog open={!!deleteOrder} onOpenChange={(o) => !o && setDeleteOrder(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('ordersDeleteConfirmTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('ordersDeleteConfirmDesc')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 hover:bg-red-700"
+              disabled={!!busyId}
+              onClick={(e) => {
+                e.preventDefault()
+                if (deleteOrder) void remove(deleteOrder.id)
+                setDeleteOrder(null)
+              }}
+            >
+              {t('delete')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Confirmación: limpiar todos los atendidos */}
+      <AlertDialog open={confirmClean} onOpenChange={setConfirmClean}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('ordersCleanConfirmTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('ordersCleanConfirmDesc')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 hover:bg-red-700"
+              disabled={cleaning}
+              onClick={(e) => {
+                e.preventDefault()
+                void cleanProcessed()
+              }}
+            >
+              {cleaning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
+              {t('delete')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   )
 }
 
-// ---------- Diálogo: concretar pedido ajustando el stock ----------
+// ---------- Diálogo: marcar como vendido ajustando el stock ----------
 // Muestra los productos que el comprador pidió (snapshot del pedido) y deja
 // al dueño ajustar lo que realmente vendió: sumar o restar cantidades, quitar
 // filas y agregar otros productos del catálogo. Al aceptar se envía la lista
@@ -362,7 +496,7 @@ function ConfirmOrderDialog({
     setBusy(true)
     try {
       await api(`/api/owner/orders/${order.id}`, 'PATCH', {
-        action: 'concretado',
+        action: 'vendido',
         items: items.map((i) => ({ productId: i.productId, qty: i.qty })),
       })
       toast({ description: t('orderDoneOk') })
