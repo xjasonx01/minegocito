@@ -8,8 +8,32 @@ suma tres mejoras nuevas:
 2. **Stock por producto** — el dueño define cuántas unidades tiene de cada
    producto y el comprador no puede pasarse de esa cantidad.
 3. **Bandeja de pedidos** — cada pedido queda registrado en la base de datos y
-   el dueño lo marca como **concretado** (descuenta el stock) o **descartado**
-   (no toca el stock).
+   el dueño lo marca como **vendido** (descuenta el stock) o **no vendido**
+   (no toca el stock). Ahora también puede **eliminar** de la bandeja los
+   pedidos ya atendidos para mantenerla limpia.
+
+## Novedades de esta actualización: «vendido», limpieza de la bandeja y panel por secciones
+
+- **Terminología de venta** — en toda la app se dice **«vendido» / «no
+  vendido»** en lugar de «concretado / no concretado»: los botones («Vender»,
+  «Descartar»), los estados de la bandeja («Vendido», «No vendido»,
+  «Pendiente»), los avisos y los textos de ayuda. Los pedidos guardados antes
+  del cambio siguen viéndose bien: el estado interno antiguo se muestra como
+  «Vendido» automáticamente y no hay que migrar nada a mano.
+- **Limpieza de la bandeja de pedidos** — una vez que el dueño marca un pedido
+  como **vendido** o **no vendido**, aparece el botón **«Eliminar»** en esa
+  tarjeta, con confirmación, para sacarlo de la bandeja. También hay un botón
+  **«Limpiar atendidos»** que elimina de golpe todos los vendidos y no
+  vendidos (los pendientes nunca se tocan). Eliminar no cambia el stock: el
+  stock ya se descontó al marcar la venta (o no debía cambiar si fue «no
+  vendido»).
+- **Panel del dueño por secciones** — igual que el panel del desarrollador,
+  ahora el panel del dueño tiene botones de navegación con icono:
+  **«Pedidos recibidos»** (con contador rojo de pendientes), **«Editar mi
+  negocito»**, **«Mi catálogo»** y **«Mi cuenta»**. Cada botón muestra solo su
+  sección, así que la pantalla queda ligera y es más difícil equivocarse.
+  Si el dueño aún no creó su negocio, ve directamente el formulario de
+  creación como siempre.
 
 Mejoras de esta versión:
 
@@ -18,7 +42,7 @@ Mejoras de esta versión:
   el formulario de cada producto el dueño elige la **moneda de venta de ESE
   producto** y puede cambiarla cuando quiera (también del stock ya creado).
   Catálogo, carrito, mensaje de WhatsApp, bandeja de pedidos y diálogo de
-  concretar muestran cada precio en la moneda del producto. Si el pedido
+  venta muestran cada precio en la moneda del producto. Si el pedido
   mezcla monedas, los totales se agrupan (`1.500 CUP + $45`). Los productos
   creados antes de esta versión se migran solos a la moneda que tenía su
   negocio, así que se cobran exactamente igual que hasta ahora.
@@ -30,7 +54,7 @@ Mejoras de esta versión:
   mayorista** y el total del carrito se recalcula en vivo. La tarjeta muestra
   la oferta («Mayorista: faltan 10 → $2/u») y al alcanzarla, el aviso
   «¡Precio mayorista aplicado!» con el precio normal tachado. El servidor
-  aplica la misma regla al registrar y al concretar el pedido (las reglas
+  aplica la misma regla al registrar y al vender el pedido (las reglas
   viven en `src/lib/pricing.ts`, única fuente de verdad).
 - **Ver/ocultar la contraseña (icono de ojo)** — en cada campo de contraseña
   (acceso del dueño, acceso del desarrollador, crear cuenta de dueño y cambios
@@ -40,7 +64,7 @@ Mejoras de esta versión:
   dueño elige en un desplegable si vende por defecto en **CUP**, **USD** o
   **EUR** (`1.000 CUP`, `$30`, `25 €`). Es la moneda con la que se crean sus
   productos nuevos; los negocios anteriores quedan en CUP automáticamente.
-- **Ajuste del pedido antes de descontar el stock** — al pulsar «Concretar»
+- **Ajuste del pedido antes de descontar el stock** — al pulsar «Vender»
   se abre un diálogo donde el dueño ve lo que el comprador pidió y ajusta lo
   que realmente vendió: cambia cantidades, quita productos o agrega otros del
   catálogo. Al aceptar, se descuenta del stock **exactamente esa lista** y el
@@ -76,19 +100,19 @@ Mejoras de esta versión:
    contador de pendientes. Cada pedido muestra: estado, fecha, productos con
    sus importes (en la moneda del producto), total, comprador y nota.
 3. El dueño decide con dos botones:
-   - **«Concretar»** abre un diálogo para ajustar la venta: suma o resta
+   - **«Vender»** abre un diálogo para ajustar la venta: suma o resta
      cantidades (con el stock de referencia y la pista «Pidió: N»), quita
      productos del pedido y agrega otros desde el catálogo, con el total
      recalculado en vivo. Al pulsar **«Aceptar y descontar stock»**, la API
      valida la lista final y la descuenta en una transacción (un producto
      único pasa a 0 = agotado; el stock nunca queda negativo). El registro del
-     pedido se guarda con esa lista final y su total. Solo se puede concretar
+     pedido se guarda con esa lista final y su total. Solo se puede vender
      una vez: si se pulsa de nuevo, la API lo rechaza para no descontar dos
      veces.
    - **«Descartar»**: el comprador finalmente no compró → el stock no cambia.
 4. **Importante**: el pedido se guarda con nombre y precio del momento
    (snapshot). Si el dueño cambia precios o borra un producto después, el
-   histórico del pedido no se altera. Si concretó y un producto ya no existe,
+   histórico del pedido no se altera. Si vendió y un producto ya no existe,
    los demás igual se descuentan.
 5. Los precios y el tope de stock los recalcula **el servidor** al recibir el
    pedido: el comprador no puede enviar precios inventados ni cantidades por
@@ -109,7 +133,7 @@ Mejoras de esta versión:
     muestra **tachado** y el total del carrito se recalcula al momento.
 - La regla vive en `src/lib/pricing.ts` y la aplican **el servidor** al
   registrar el pedido (precios y cantidades reales contra la base de datos) y
-  al concretarlo, así que el dueño cobra exactamente lo que el comprador vio.
+  al venderlo, así que el dueño cobra exactamente lo que el comprador vio.
 
 ## Cómo funciona la moneda por producto
 
@@ -120,7 +144,7 @@ Mejoras de esta versión:
   cambiar en cualquier momento (también para el stock ya creado).
 - Todos los lugares donde se muestra un precio (tarjetas, catálogo, carrito,
   barra flotante, mensaje de WhatsApp, bandeja de pedidos y diálogo para
-  concretar) usan la moneda de cada producto.
+  vender) usan la moneda de cada producto.
 - Cuando un pedido mezcla monedas, los totales se agrupan: `1.500 CUP + $45`.
 - Los productos anteriores a esta versión se migran solos a la moneda que
   tenía su negocio: no cambia nada para ellos hasta que el dueño edite la

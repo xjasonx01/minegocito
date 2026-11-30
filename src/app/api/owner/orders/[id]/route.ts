@@ -10,7 +10,7 @@ type OrderItem = { productId: string; name?: string; price?: number; qty: number
 type IncomingItem = { productId?: unknown; qty?: unknown }
 
 // Decodifica el snapshot JSON de los productos de un pedido. Si el formato
-// no es válido se devuelve una lista vacía (el pedido se puede concretar
+// no es válido se devuelve una lista vacía (el pedido se puede vender
 // igualmente, solo que no descuenta stock).
 function parseItems(raw: string): OrderItem[] {
   try {
@@ -45,13 +45,16 @@ function parseIncomingItems(raw: unknown): Array<{ productId: string; qty: numbe
 }
 
 // Acciones del dueño sobre un pedido de su negocio:
-//  - concretado: la venta se realizó → descuenta el stock de cada producto
+//  - vendido: la venta se realizó → descuenta el stock de cada producto
 //    vendido y marca el pedido. El dueño puede enviar en `items` la lista
 //    final ajustada (mismas cantidades, menos productos o productos extra
 //    del catálogo); si no la envía, se usa el snapshot original del pedido.
 //    En el registro del pedido queda guardada la lista final con el total
 //    recalculado.
-//  - cancelado: el comprador no concretó → no se toca el stock.
+//  - cancelado: el comprador no compró → no se toca el stock.
+// Compatibilidad: los pedidos guardados antes de esta versión usan el
+// estado interno "concretado"; se acepta como alias de "vendido" y en
+// pantalla también se muestra como "Vendido".
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const guard = await requireOwnerWithBusiness()
   if (guard instanceof NextResponse) return guard
@@ -66,21 +69,23 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   } catch {
     return NextResponse.json({ error: 'bad_request' }, { status: 400 })
   }
-  if (action !== 'concretado' && action !== 'cancelado') {
+  if (action !== 'vendido' && action !== 'cancelado' && action !== 'concretado') {
     return NextResponse.json({ error: 'bad_request' }, { status: 400 })
   }
+  // "concretado" es el nombre interno antiguo de "vendido".
+  const ventaRealizada = action === 'vendido' || action === 'concretado'
 
   const order = await db.order.findUnique({ where: { id } })
   if (!order || order.businessId !== guard.businessId) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 })
   }
   // Solo los pedidos pendientes admiten cambios: evita descontar el stock
-  // dos veces si el dueño pulsa "Concretar" por accidente.
+  // dos veces si el dueño pulsa "Vender" por accidente.
   if (order.status !== 'pendiente') {
     return NextResponse.json({ error: 'already_processed' }, { status: 409 })
   }
 
-  if (action === 'concretado') {
+  if (ventaRealizada) {
     const original = parseItems(order.items)
 
     // Precios y nombres del momento del pedido: lo que el comprador vio al
@@ -148,7 +153,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       await tx.order.update({
         where: { id: order.id },
         data: {
-          status: 'concretado',
+          status: 'vendido',
           items: recordItems,
           total: finalItems.length > 0 ? recordTotal : order.total,
         },
@@ -158,5 +163,23 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     await db.order.update({ where: { id: order.id }, data: { status: 'cancelado' } })
   }
 
+  return NextResponse.json({ ok: true })
+}
+
+// Eliminar un pedido de la bandeja del dueño: sirve para limpiar los ya
+// atendidos (vendidos o no vendidos) y mantener el área visualmente ligera.
+// No toca el stock: los pedidos pendientes nunca lo descontaron y los
+// atendidos ya lo descontaron al marcarse.
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const guard = await requireOwnerWithBusiness()
+  if (guard instanceof NextResponse) return guard
+  const { id } = await params
+
+  const order = await db.order.findUnique({ where: { id } })
+  if (!order || order.businessId !== guard.businessId) {
+    return NextResponse.json({ error: 'not_found' }, { status: 404 })
+  }
+
+  await db.order.delete({ where: { id: order.id } })
   return NextResponse.json({ ok: true })
 }
