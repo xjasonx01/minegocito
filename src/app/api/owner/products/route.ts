@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireOwnerWithBusiness } from '@/lib/owner-api'
+import { normalizeWholesale } from '@/lib/pricing'
 
 export const dynamic = 'force-dynamic'
+
+// Monedas admitidas para vender (el dueño la elige en cada producto)
+const VALID_CURRENCIES = ['CUP', 'USD', 'EUR']
 
 // Stock opcional: null/vacío = producto único (se compra 1 sola vez);
 // número >= 0 = unidades disponibles (0 = agotado, p. ej. tras vender la
@@ -25,14 +29,29 @@ export async function POST(req: NextRequest) {
     if (!name) {
       return NextResponse.json({ error: 'missing_fields' }, { status: 400 })
     }
+    const price = Math.max(0, Number(body.price) || 0)
+    // Moneda de ESTE producto: si no llega una válida, se usa la moneda por
+    // defecto del negocio (la que el dueño definió al crear/editar su ficha).
+    const business = await db.business.findUnique({
+      where: { id: guard.businessId },
+      select: { currency: true },
+    })
+    const currency = VALID_CURRENCIES.includes(String(body.currency))
+      ? String(body.currency)
+      : business?.currency || 'CUP'
     const count = await db.product.count({ where: { businessId: guard.businessId } })
+    // Venta mayorista: cantidad y precio se normalizan juntos (ver pricing.ts)
+    const ws = normalizeWholesale(body.wholesaleQty, body.wholesalePrice, price)
     const product = await db.product.create({
       data: {
         businessId: guard.businessId,
         name,
         description: String(body.description || '').trim().slice(0, 1000) || null,
-        price: Math.max(0, Number(body.price) || 0),
+        price,
+        currency,
         stock: parseStock(body.stock),
+        wholesaleQty: ws.wholesaleQty,
+        wholesalePrice: ws.wholesalePrice,
         imageUrl: String(body.imageUrl || '').trim().slice(0, 500_000) || null,
         active: body.active !== false,
         sortOrder: Number(body.sortOrder) || count + 1,

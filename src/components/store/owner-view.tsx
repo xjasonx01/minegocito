@@ -6,8 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Check, ClipboardList, ExternalLink, Loader2, Lock, MapPin, Minus, Package, Pencil, Plus,
-  Settings2, Store, Trash2, X,
+  ExternalLink, Loader2, Lock, MapPin, Package, Pencil, Plus, Settings2, Store, Trash2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,7 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -24,24 +23,14 @@ import {
 } from '@/components/ui/alert-dialog'
 import { useToast } from '@/hooks/use-toast'
 import { useLang } from '@/lib/lang-context'
+import { api } from '@/lib/api-client'
 import { ImageUpload } from '@/components/store/image-upload'
 import { MapPreview } from '@/components/store/map-preview'
 import { PasswordInput } from '@/components/store/password-input'
 import { parseLatLng } from '@/components/store/maps'
 import { navigate } from '@/components/store/ui-bits'
-import { formatPrice, pick, type Business, type Category, type Product, type Province } from '@/components/store/types'
-
-// ---------- cliente API ----------
-async function api<T = Record<string, unknown>>(path: string, method: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  })
-  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>
-  if (!res.ok) throw new Error(String(json.error || `http_${res.status}`))
-  return json as T
-}
+import { OrdersCard } from '@/components/store/owner-view-orders'
+import { fillTemplate, formatPrice, pick, type Business, type Category, type Product, type Province } from '@/components/store/types'
 
 type OwnerMeData = {
   owner: { email: string; name: string | null }
@@ -328,7 +317,7 @@ function OwnerDashboard({
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{p.name}</p>
                       <p className="text-xs text-muted-foreground">
-                        {formatPrice(p.price, business.currency)} ·{' '}
+                        {formatPrice(p.price, p.currency || business.currency)} ·{' '}
                         {p.stock == null
                           ? t('stockUnique')
                           : p.stock === 0
@@ -336,6 +325,14 @@ function OwnerDashboard({
                             : `${t('stockAvailableLabel')}: ${p.stock}`}
                       </p>
                     </div>
+                    {p.wholesaleQty != null && p.wholesalePrice != null && (
+                      <Badge variant="outline" className="shrink-0 border-emerald-600 text-emerald-700 dark:text-emerald-400">
+                        {fillTemplate(t('wholesaleTierHint'), {
+                          qty: p.wholesaleQty,
+                          price: formatPrice(p.wholesalePrice, p.currency || business.currency),
+                        })}
+                      </Badge>
+                    )}
                     {!p.active && <Badge variant="secondary">OFF</Badge>}
                     <Button variant="outline" size="sm" onClick={() => setProductDialog({ open: true, editing: p })} aria-label={t('edit')}>
                       <Pencil className="h-4 w-4" />
@@ -358,7 +355,7 @@ function OwnerDashboard({
       {productDialog.open && (
         <ProductFormDialog
           product={productDialog.editing}
-          currency={business?.currency ?? 'CUP'}
+          defaultCurrency={business?.currency ?? 'CUP'}
           onClose={() => setProductDialog({ open: false, editing: null })}
           onSaved={async () => {
             setProductDialog({ open: false, editing: null })
@@ -386,426 +383,6 @@ function OwnerDashboard({
         </AlertDialogContent>
       </AlertDialog>
     </div>
-  )
-}
-
-// ---------- Bandeja de pedidos ----------
-// Los pedidos llegan cuando un comprador pulsa "Comprar por WhatsApp":
-// el navegador del comprador los registra en /api/public/orders y aquí
-// el dueño ve qué quería cada comprador, ajusta lo que realmente vendió
-// (cantidades, quitar o agregar productos) y al aceptar se descuenta del
-// catálogo exactamente esa lista. Descartar no toca el stock.
-type OrderItemRow = { productId: string; name: string; price: number; qty: number }
-
-type OrderRow = {
-  id: string
-  items: string
-  total: number
-  buyerName: string | null
-  buyerNote: string | null
-  status: string
-  createdAt: string
-}
-
-function parseOrderItems(raw: string): OrderItemRow[] {
-  try {
-    const arr = JSON.parse(raw) as unknown
-    if (!Array.isArray(arr)) return []
-    return arr
-      .filter(
-        (i): i is OrderItemRow =>
-          !!i && typeof i === 'object' && typeof (i as OrderItemRow).productId === 'string',
-      )
-      .map((i) => ({
-        productId: i.productId,
-        name: typeof i.name === 'string' ? i.name : '',
-        price: typeof i.price === 'number' ? i.price : 0,
-        qty: Math.max(1, Math.round(Number(i.qty) || 1)),
-      }))
-  } catch {
-    return []
-  }
-}
-
-const ORDER_STATUS_BADGE: Record<string, string> = {
-  pendiente: 'bg-amber-500 text-white hover:bg-amber-500',
-  concretado: 'bg-emerald-600 text-white hover:bg-emerald-600',
-  cancelado: 'bg-muted text-muted-foreground hover:bg-muted',
-}
-
-function OrdersCard({
-  business, onChanged, toast, t,
-}: {
-  business: Business
-  onChanged: () => Promise<void>
-  toast: ReturnType<typeof useToast>['toast']
-  t: (key: Parameters<ReturnType<typeof useLang>['t']>[0]) => string
-}) {
-  const { lang } = useLang()
-  const [orders, setOrders] = useState<OrderRow[] | null>(null)
-  const [failed, setFailed] = useState(false)
-  const [busyId, setBusyId] = useState<string | null>(null)
-  const [adjustOrder, setAdjustOrder] = useState<OrderRow | null>(null)
-
-  const load = useCallback(async () => {
-    try {
-      const d = await api<{ orders: OrderRow[] }>('/api/owner/orders', 'GET')
-      setOrders(d.orders)
-      setFailed(false)
-    } catch {
-      setFailed(true)
-    }
-  }, [])
-
-  // Primer fetch al montar: setState ocurre solo en los callbacks (tras el
-  // await), nunca de forma síncrona dentro del efecto. `alive` evita pintar
-  // estado si el componente se desmontó antes de la respuesta.
-  useEffect(() => {
-    let alive = true
-    api<{ orders: OrderRow[] }>('/api/owner/orders', 'GET')
-      .then((d) => {
-        if (alive) {
-          setOrders(d.orders)
-          setFailed(false)
-        }
-      })
-      .catch(() => {
-        if (alive) setFailed(true)
-      })
-    return () => {
-      alive = false
-    }
-  }, [])
-
-  // Descartar: el comprador no concretó, el stock no cambia.
-  async function discard(id: string) {
-    if (busyId) return
-    setBusyId(id)
-    try {
-      await api(`/api/owner/orders/${id}`, 'PATCH', { action: 'cancelado' })
-      toast({ description: t('orderCancelledOk') })
-      await load()
-    } catch {
-      toast({ description: t('errorSaving'), variant: 'destructive' })
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  const pendingCount = (orders ?? []).filter((o) => o.status === 'pendiente').length
-
-  return (
-    <Card className="mt-6">
-      <CardContent className="p-6">
-        <h2 className="flex items-center gap-2 text-lg font-bold">
-          <ClipboardList className="h-5 w-5 text-amber-600" /> {t('ordersTitle')}
-          {pendingCount > 0 && (
-            <Badge className="bg-amber-500 text-white hover:bg-amber-500">{pendingCount}</Badge>
-          )}
-        </h2>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t('ordersHint')}</p>
-
-        <div className="mt-4 space-y-3">
-          {failed && (
-            <p className="py-4 text-center text-sm text-muted-foreground">{t('ordersLoadError')}</p>
-          )}
-          {orders && orders.length === 0 && (
-            <p className="py-4 text-center text-sm text-muted-foreground">{t('ordersEmpty')}</p>
-          )}
-          {(orders ?? []).map((o) => {
-            const items = parseOrderItems(o.items)
-            const when = new Date(o.createdAt).toLocaleString(lang === 'en' ? 'en-US' : 'es-CU', {
-              dateStyle: 'medium',
-              timeStyle: 'short',
-            })
-            const statusLabel =
-              o.status === 'concretado'
-                ? t('orderStatusDone')
-                : o.status === 'cancelado'
-                  ? t('orderStatusCancelled')
-                  : t('orderStatusPending')
-            return (
-              <div key={o.id} className="rounded-lg border p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Badge className={ORDER_STATUS_BADGE[o.status] ?? ORDER_STATUS_BADGE.cancelado}>
-                      {statusLabel}
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">{when}</span>
-                  </div>
-                  <span className="text-sm font-bold text-amber-600">{formatPrice(o.total, business.currency)}</span>
-                </div>
-                <ul className="mt-2 space-y-1">
-                  {items.map((i) => (
-                    <li key={i.productId} className="flex items-baseline justify-between gap-2 text-sm">
-                      <span className="min-w-0 truncate">
-                        {i.qty} × {i.name || t('products')}
-                      </span>
-                      <span className="shrink-0 text-muted-foreground">{formatPrice(i.price * i.qty, business.currency)}</span>
-                    </li>
-                  ))}
-                </ul>
-                {(o.buyerName || o.buyerNote) && (
-                  <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                    {o.buyerName && (
-                      <span>
-                        {t('orderBuyer')}: {o.buyerName}
-                        {o.buyerNote ? '. ' : ''}
-                      </span>
-                    )}
-                    {o.buyerNote && (
-                      <span>
-                        {t('orderNoteLabel')}: {o.buyerNote}
-                      </span>
-                    )}
-                  </p>
-                )}
-                {o.status === 'pendiente' && (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      className="bg-emerald-600 text-white hover:bg-emerald-700"
-                      disabled={!!busyId}
-                      onClick={() => setAdjustOrder(o)}
-                    >
-                      <Check className="mr-1.5 h-4 w-4" /> {t('orderMarkDone')}
-                    </Button>
-                    <Button size="sm" variant="outline" disabled={!!busyId} onClick={() => void discard(o.id)}>
-                      <X className="mr-1.5 h-4 w-4" /> {t('orderMarkCancelled')}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      </CardContent>
-
-      {/* Diálogo para concretar: ajusta lo que realmente se vendió antes de
-          descontar el stock del catálogo */}
-      {adjustOrder && (
-        <ConfirmOrderDialog
-          order={adjustOrder}
-          business={business}
-          onClose={() => setAdjustOrder(null)}
-          onDone={async () => {
-            setAdjustOrder(null)
-            await load()
-            // Concretar descuenta stock: sincroniza el catálogo y las fichas públicas.
-            await onChanged()
-          }}
-          toast={toast}
-          t={t}
-        />
-      )}
-    </Card>
-  )
-}
-
-// ---------- Diálogo: concretar pedido ajustando el stock ----------
-// Muestra los productos que el comprador pidió (snapshot del pedido) y deja
-// al dueño ajustar lo que realmente vendió: sumar o restar cantidades, quitar
-// filas y agregar otros productos del catálogo. Al aceptar se envía la lista
-// final al servidor, que la valida y descuenta exactamente ese stock.
-type AdjustItem = OrderItemRow & { /** Cantidad que el comprador pidió originalmente */ requested: number }
-
-function ConfirmOrderDialog({
-  order, business, onClose, onDone, toast, t,
-}: {
-  order: OrderRow
-  business: Business
-  onClose: () => void
-  onDone: () => Promise<void>
-  toast: ReturnType<typeof useToast>['toast']
-  t: (key: Parameters<ReturnType<typeof useLang>['t']>[0]) => string
-}) {
-  const currency = business.currency
-  const [busy, setBusy] = useState(false)
-  const [addId, setAddId] = useState('')
-  const [items, setItems] = useState<AdjustItem[]>(() =>
-    parseOrderItems(order.items).map((i) => ({
-      ...i,
-      // Nombre de respaldo por si el producto ya no está en el catálogo
-      name: i.name || business.products.find((p) => p.id === i.productId)?.name || t('products'),
-      requested: i.qty,
-    })),
-  )
-
-  const byId = useMemo(() => new Map(business.products.map((p) => [p.id, p])), [business.products])
-
-  // Tope por producto según el stock actual (único = 1). Para productos ya
-  // pedidos el tope nunca baja de la cantidad pedida: aunque el stock actual
-  // sea menor, el dueño puede tener unidades apartadas para ese comprador.
-  function capFor(item: AdjustItem): number {
-    const stock = byId.get(item.productId)?.stock
-    if (stock == null) return Math.max(1, item.qty)
-    return Math.max(stock, item.qty)
-  }
-
-  // Sumar o restar unidades de lo que realmente se vendió
-  function setQty(productId: string, qty: number) {
-    setItems((prev) =>
-      prev.map((i) =>
-        i.productId === productId
-          ? { ...i, qty: Math.min(Math.max(1, Math.round(qty)), capFor(i)) }
-          : i,
-      ),
-    )
-  }
-
-  // Quitar un producto del pedido: no se descontará de stock
-  function removeItem(productId: string) {
-    setItems((prev) => prev.filter((i) => i.productId !== productId))
-  }
-
-  // Agregar al pedido otro producto del catálogo (empieza en 1 unidad)
-  function addProduct(productId: string) {
-    const product = byId.get(productId)
-    if (!product || product.stock === 0) return
-    setAddId('')
-    setItems((prev) => {
-      if (prev.some((i) => i.productId === productId)) return prev
-      return [...prev, { productId, name: product.name, price: product.price, qty: 1, requested: 0 }]
-    })
-  }
-
-  const total = items.reduce((acc, i) => acc + i.price * i.qty, 0)
-
-  // Productos agregables: activos, con stock y que aún no estén en la lista
-  const addable = business.products.filter(
-    (p) => p.active && p.stock !== 0 && !items.some((i) => i.productId === p.id),
-  )
-
-  async function accept() {
-    if (busy || items.length === 0) return
-    setBusy(true)
-    try {
-      await api(`/api/owner/orders/${order.id}`, 'PATCH', {
-        action: 'concretado',
-        items: items.map((i) => ({ productId: i.productId, qty: i.qty })),
-      })
-      toast({ description: t('orderDoneOk') })
-      await onDone()
-    } catch {
-      toast({ description: t('errorSaving'), variant: 'destructive' })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{t('orderAdjustTitle')}</DialogTitle>
-          <DialogDescription>{t('orderAdjustDesc')}</DialogDescription>
-        </DialogHeader>
-
-        {items.length === 0 ? (
-          <p className="py-4 text-center text-sm text-muted-foreground">{t('orderAdjustEmpty')}</p>
-        ) : (
-          <ul className="space-y-2">
-            {items.map((i) => {
-              const cap = capFor(i)
-              const stock = byId.get(i.productId)?.stock
-              return (
-                <li key={i.productId} className="rounded-lg border p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold leading-snug">{i.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatPrice(i.price, currency)}
-                        {i.requested > 0 && i.requested !== i.qty && <> · {t('orderRequested')}: {i.requested}</>}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                      onClick={() => removeItem(i.productId)}
-                      aria-label={`${t('cartRemove')}: ${i.name}`}
-                      title={t('cartRemove')}
-                      disabled={busy}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        className="h-7 w-7"
-                        onClick={() => setQty(i.productId, i.qty - 1)}
-                        disabled={busy || i.qty <= 1}
-                        aria-label={t('cartDecrease')}
-                      >
-                        <Minus className="h-3.5 w-3.5" />
-                      </Button>
-                      <span className="w-8 text-center text-sm font-bold">{i.qty}</span>
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        className="h-7 w-7"
-                        onClick={() => setQty(i.productId, i.qty + 1)}
-                        disabled={busy || i.qty >= cap}
-                        aria-label={i.qty >= cap ? t('stockMaxReached') : t('cartIncrease')}
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                    <span className="text-sm font-bold text-amber-600">{formatPrice(i.price * i.qty, currency)}</span>
-                  </div>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    {stock == null ? t('stockUniqueHint') : `${t('stockAvailableLabel')}: ${stock}`}
-                  </p>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-
-        {/* Agregar al pedido otros productos del catálogo */}
-        {addable.length > 0 && (
-          <div className="space-y-1.5">
-            <Label>{t('addProduct')}</Label>
-            <Select value={addId} onValueChange={(v) => addProduct(v)} disabled={busy}>
-              <SelectTrigger aria-label={t('orderAddProductPh')}>
-                <SelectValue placeholder={t('orderAddProductPh')} />
-              </SelectTrigger>
-              <SelectContent className="max-h-64">
-                {addable.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name} · {formatPrice(p.price, currency)}
-                    {p.stock != null ? ` · ${t('stockAvailableLabel')}: ${p.stock}` : ''}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-
-        {/* Total de la lista que se descontará */}
-        <div className="flex items-center justify-between text-base font-bold">
-          <span>{t('cartTotal')}</span>
-          <span className="text-amber-600">{formatPrice(total, currency)}</span>
-        </div>
-
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
-            {t('cancel')}
-          </Button>
-          <Button
-            type="button"
-            className="bg-emerald-600 text-white hover:bg-emerald-700"
-            disabled={busy || items.length === 0}
-            onClick={() => void accept()}
-          >
-            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
-            {t('orderAdjustAccept')}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }
 
@@ -1059,110 +636,6 @@ function BusinessForm({
   )
 }
 
-// ---------- Diálogo de producto ----------
-function ProductFormDialog({
-  product, currency, onClose, onSaved, toast, t,
-}: {
-  product: Product | null
-  currency: string
-  onClose: () => void
-  onSaved: () => Promise<void>
-  toast: ReturnType<typeof useToast>['toast']
-  t: (key: Parameters<ReturnType<typeof useLang>['t']>[0]) => string
-}) {
-  const [busy, setBusy] = useState(false)
-  // Stock como texto: vacío = producto único (null); número >= 1 = unidades
-  const [form, setForm] = useState(() => ({
-    name: product?.name ?? '',
-    description: product?.description ?? '',
-    price: product?.price ?? 0,
-    stock: product?.stock != null ? String(product.stock) : '',
-    imageUrl: product?.imageUrl ?? '',
-    active: product?.active ?? true,
-  }))
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    if (busy) return
-    if (!form.name) {
-      toast({ description: t('errorSaving'), variant: 'destructive' })
-      return
-    }
-    setBusy(true)
-    try {
-      // Normaliza el stock antes de enviarlo: vacío → null (compra única);
-      // número válido → entero >= 0 (0 = agotado)
-      const n = Math.round(Number(form.stock))
-      const payload = {
-        ...form,
-        stock: form.stock === '' || !Number.isFinite(n) || n < 0 ? null : n,
-      }
-      if (product) {
-        await api(`/api/owner/products/${product.id}`, 'PUT', payload)
-      } else {
-        await api('/api/owner/products', 'POST', payload)
-      }
-      await onSaved()
-    } catch {
-      toast({ description: t('errorSaving'), variant: 'destructive' })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{product ? t('edit') : t('addProduct')}</DialogTitle>
-        </DialogHeader>
-        <form className="space-y-4" onSubmit={submit}>
-          <div className="space-y-1.5">
-            <Label htmlFor="prod-name">{t('productName')} *</Label>
-            <Input id="prod-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="prod-desc">{t('description')}</Label>
-            <Textarea id="prod-desc" rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="prod-price">{t('productPrice')} ({currency}) *</Label>
-              <Input id="prod-price" type="number" min={0} step={1} value={form.price} onChange={(e) => setForm({ ...form, price: Number(e.target.value) })} required />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="prod-stock">{t('ownerStockLabel')}</Label>
-              <Input
-                id="prod-stock"
-                type="number"
-                min={0}
-                step={1}
-                inputMode="numeric"
-                value={form.stock}
-                onChange={(e) => setForm({ ...form, stock: e.target.value.replace(/[^0-9]/g, '') })}
-                placeholder={t('ownerStockPh')}
-              />
-            </div>
-            <div className="flex items-end pb-1">
-              <label className="flex items-center gap-2 text-sm font-medium">
-                <Switch checked={form.active} onCheckedChange={(v) => setForm({ ...form, active: v })} /> {t('activeLabel')}
-              </label>
-            </div>
-          </div>
-          <p className="text-xs leading-relaxed text-muted-foreground">{t('ownerStockHint')}</p>
-          <ImageUpload label={t('productImage')} value={form.imageUrl} onChange={(v) => setForm({ ...form, imageUrl: v })} />
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>{t('cancel')}</Button>
-            <Button type="submit" className="bg-amber-600 hover:bg-amber-700" disabled={busy}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {t('save')}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 // ---------- Cuenta ----------
 function AccountCard({
   toast, t,
@@ -1212,5 +685,196 @@ function AccountCard({
         </form>
       </CardContent>
     </Card>
+  )
+}
+
+// ---------- Diálogo de producto ----------
+// Formulario de crear/editar producto. Además de nombre, descripción, precio,
+// stock e imagen, permite:
+//  - Moneda de venta del producto (CUP, USD o EUR): los productos nuevos
+//    nacen con la moneda por defecto del negocio, pero el dueño puede cambiar
+//    la de cada producto en cualquier momento (también del stock ya creado).
+//  - Venta mayorista: cantidad mínima y precio por unidad. Se validan juntas
+//    igual que en la API (normalizeWholesale): las dos casillas o ninguna,
+//    cantidad >= 2 y precio mayorista menor al precio normal.
+function ProductFormDialog({
+  product, defaultCurrency, onClose, onSaved, toast, t,
+}: {
+  product: Product | null
+  defaultCurrency: string
+  onClose: () => void
+  onSaved: () => Promise<void>
+  toast: ReturnType<typeof useToast>['toast']
+  t: (key: Parameters<ReturnType<typeof useLang>['t']>[0]) => string
+}) {
+  const [busy, setBusy] = useState(false)
+  // Stock como texto: vacío = producto único (null); número >= 1 = unidades
+  const [form, setForm] = useState(() => ({
+    name: product?.name ?? '',
+    description: product?.description ?? '',
+    price: product?.price ?? 0,
+    stock: product?.stock != null ? String(product.stock) : '',
+    // Moneda de este producto: la que ya tenía, o la del negocio si es nuevo
+    currency: product?.currency ?? defaultCurrency,
+    wholesaleQty: product?.wholesaleQty != null ? String(product.wholesaleQty) : '',
+    wholesalePrice: product?.wholesalePrice != null ? String(product.wholesalePrice) : '',
+    imageUrl: product?.imageUrl ?? '',
+    active: product?.active ?? true,
+  }))
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (busy) return
+    if (!form.name) {
+      toast({ description: t('errorSaving'), variant: 'destructive' })
+      return
+    }
+    // Venta mayorista: se valida EXACTAMENTE igual que la API
+    // (normalizeWholesale) para que el dueño vea el error antes de guardar.
+    const qtyFilled = form.wholesaleQty !== ''
+    const priceFilled = form.wholesalePrice !== ''
+    let wholesaleQty: number | null = null
+    let wholesalePrice: number | null = null
+    if (qtyFilled || priceFilled) {
+      const q = Math.round(Number(form.wholesaleQty))
+      const w = Number(form.wholesalePrice)
+      const valid =
+        qtyFilled &&
+        priceFilled &&
+        Number.isFinite(q) &&
+        q >= 2 &&
+        Number.isFinite(w) &&
+        w >= 0 &&
+        w < form.price
+      if (!valid) {
+        toast({ description: t('ownerWholesaleInvalid'), variant: 'destructive' })
+        return
+      }
+      wholesaleQty = q
+      wholesalePrice = w
+    }
+    setBusy(true)
+    try {
+      // Normaliza el stock antes de enviarlo: vacío → null (compra única);
+      // número válido → entero >= 0 (0 = agotado)
+      const n = Math.round(Number(form.stock))
+      const payload = {
+        name: form.name,
+        description: form.description,
+        price: Math.max(0, Number(form.price) || 0),
+        stock: form.stock === '' || !Number.isFinite(n) || n < 0 ? null : n,
+        currency: form.currency,
+        wholesaleQty,
+        wholesalePrice,
+        imageUrl: form.imageUrl,
+        active: form.active,
+      }
+      if (product) {
+        await api(`/api/owner/products/${product.id}`, 'PUT', payload)
+      } else {
+        await api('/api/owner/products', 'POST', payload)
+      }
+      await onSaved()
+    } catch {
+      toast({ description: t('errorSaving'), variant: 'destructive' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{product ? t('edit') : t('addProduct')}</DialogTitle>
+        </DialogHeader>
+        <form className="space-y-4" onSubmit={submit}>
+          <div className="space-y-1.5">
+            <Label htmlFor="prod-name">{t('productName')} *</Label>
+            <Input id="prod-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="prod-desc">{t('description')}</Label>
+            <Textarea id="prod-desc" rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="prod-price">{t('productPrice')} ({form.currency}) *</Label>
+              <Input id="prod-price" type="number" min={0} step={1} value={form.price} onChange={(e) => setForm({ ...form, price: Number(e.target.value) })} required />
+            </div>
+            <div className="space-y-1.5">
+              <Label>{t('prodCurrency')}</Label>
+              <Select value={form.currency} onValueChange={(v) => setForm({ ...form, currency: v })}>
+                <SelectTrigger aria-label={t('prodCurrency')}><SelectValue /></SelectTrigger>
+                <SelectContent className="max-h-64">
+                  <SelectItem value="CUP">{t('currencyCUP')}</SelectItem>
+                  <SelectItem value="USD">{t('currencyUSD')}</SelectItem>
+                  <SelectItem value="EUR">{t('currencyEUR')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="prod-stock">{t('ownerStockLabel')}</Label>
+              <Input
+                id="prod-stock"
+                type="number"
+                min={0}
+                step={1}
+                inputMode="numeric"
+                value={form.stock}
+                onChange={(e) => setForm({ ...form, stock: e.target.value.replace(/[^0-9]/g, '') })}
+                placeholder={t('ownerStockPh')}
+              />
+            </div>
+            <div className="flex items-end pb-1">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <Switch checked={form.active} onCheckedChange={(v) => setForm({ ...form, active: v })} /> {t('activeLabel')}
+              </label>
+            </div>
+          </div>
+          <p className="text-xs leading-relaxed text-muted-foreground">{t('prodCurrencyHint')}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">{t('ownerStockHint')}</p>
+
+          {/* Venta mayorista (venta al por mayor) */}
+          <div className="space-y-3 rounded-lg border p-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="prod-ws-qty">{t('ownerWholesaleLabel')}</Label>
+                <Input
+                  id="prod-ws-qty"
+                  type="number"
+                  min={2}
+                  step={1}
+                  inputMode="numeric"
+                  value={form.wholesaleQty}
+                  onChange={(e) => setForm({ ...form, wholesaleQty: e.target.value.replace(/[^0-9]/g, '') })}
+                  placeholder={t('ownerWholesalePh')}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="prod-ws-price">{t('ownerWholesalePriceLabel')} ({form.currency})</Label>
+                <Input
+                  id="prod-ws-price"
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={form.wholesalePrice}
+                  onChange={(e) => setForm({ ...form, wholesalePrice: e.target.value })}
+                />
+              </div>
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">{t('ownerWholesaleHint')}</p>
+          </div>
+
+          <ImageUpload label={t('productImage')} value={form.imageUrl} onChange={(v) => setForm({ ...form, imageUrl: v })} />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>{t('cancel')}</Button>
+            <Button type="submit" className="bg-amber-600 hover:bg-amber-700" disabled={busy}>
+              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {t('save')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }

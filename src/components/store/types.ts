@@ -44,8 +44,14 @@ export type Product = {
   description: string | null
   descriptionEn: string | null
   price: number
+  /** Moneda en la que se vende ESTE producto: CUP | USD | EUR */
+  currency: string
   /** Stock disponible. null = producto único (se puede comprar 1 sola vez) */
   stock: number | null
+  /** Cantidad mínima para activar el precio mayorista. null = sin mayorista */
+  wholesaleQty: number | null
+  /** Precio unitario mayorista. null = sin mayorista */
+  wholesalePrice: number | null
   imageUrl: string | null
   sortOrder: number
   active: boolean
@@ -76,7 +82,7 @@ export type Business = {
   rating: number
   featured: boolean
   delivery: boolean
-  /** Moneda en la que el negocio vende sus productos: CUP | USD | EUR */
+  /** Moneda por defecto para los productos NUEVOS del negocio: CUP | USD | EUR */
   currency: string
   active: boolean
   sortOrder: number
@@ -114,7 +120,8 @@ export function pick(lang: string, es: string | null | undefined, en: string | n
   return es || ''
 }
 
-// Monedas admitidas para vender (el dueño la elige al crear su negocio)
+// Monedas admitidas para vender (el dueño la elige por producto; el negocio
+// define cuál se usa por defecto para los productos nuevos)
 export const CURRENCIES = ['CUP', 'USD', 'EUR'] as const
 export type Currency = (typeof CURRENCIES)[number]
 
@@ -133,4 +140,20 @@ export function formatPrice(n: number, currency: string = 'CUP'): string {
     default:
       return `${amount} CUP`
   }
+}
+
+/** Sustituye los {placeholders} de un texto de i18n por valores reales. */
+export function fillTemplate(template: string, vars: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (m, key: string) =>
+    Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : m,
+  )
+}
+
+/** "1.500 CUP + 5 USD": totales agrupados por moneda, para carritos con
+ *  productos vendidos en monedas distintas. */
+export function formatTotalsByCurrency(totals: Record<string, number>): string {
+  return Object.entries(totals)
+    .filter(([, n]) => n > 0)
+    .map(([cur, n]) => formatPrice(n, cur))
+    .join(' + ')
 }

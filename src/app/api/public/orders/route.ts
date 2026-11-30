@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { unitPriceFor } from '@/lib/pricing'
 
 export const dynamic = 'force-dynamic'
 
@@ -7,10 +8,11 @@ type IncomingItem = { productId?: unknown; qty?: unknown }
 
 // Crea un pedido en la bandeja del dueño a partir del carrito del comprador.
 //
-// El cliente solo envía productId + cantidad: los precios, los nombres y el
-// tope de stock SIEMPRE se resuelven aquí contra la base de datos, para que
-// nadie pueda enviar un pedido con precios inventados o cantidades superiores
-// a las disponibles.
+// El cliente solo envía productId + cantidad: los precios (aplicando la regla
+// mayorista de cada producto), las monedas, los nombres y el tope de stock
+// SIEMPRE se resuelven aquí contra la base de datos, para que nadie pueda
+// enviar un pedido con precios inventados o cantidades superiores a las
+// disponibles.
 export async function POST(req: NextRequest) {
   let body: { businessId?: unknown; items?: unknown; buyerName?: unknown; buyerNote?: unknown }
   try {
@@ -51,21 +53,40 @@ export async function POST(req: NextRequest) {
   })
   const byId = new Map(products.map((p) => [p.id, p]))
 
-  // Arma el snapshot con precio real del catálogo y cantidad limitada al
-  // stock disponible (null = producto único, máximo 1; 0 = agotado).
-  const items: Array<{ productId: string; name: string; price: number; qty: number }> = []
+  // Arma el snapshot con el precio unitario vigente (aplicando el precio
+  // mayorista si la cantidad alcanza el umbral que definió el dueño), la
+  // moneda de venta del producto y la cantidad limitada al stock disponible
+  // (null = producto único, máximo 1; 0 = agotado).
+  const items: Array<{
+    productId: string
+    name: string
+    price: number
+    regularPrice: number
+    currency: string
+    qty: number
+  }> = []
   for (const raw of rawItems) {
     const product = byId.get(String(raw.productId ?? ''))
     if (!product) continue
     const maxQty = product.stock == null ? 1 : product.stock
     const qty = Math.min(Math.max(1, Math.round(Number(raw.qty) || 1)), maxQty)
     if (qty < 1) continue // producto agotado: no entra en el pedido
-    items.push({ productId: product.id, name: product.name, price: product.price, qty })
+    items.push({
+      productId: product.id,
+      name: product.name,
+      price: unitPriceFor(product, qty),
+      regularPrice: product.price,
+      currency: product.currency || 'CUP',
+      qty,
+    })
   }
   if (items.length === 0) {
     return NextResponse.json({ error: 'no_stock' }, { status: 409 })
   }
 
+  // Suma de price*qty: fiel cuando el pedido va en una sola moneda (el caso
+  // habitual). Con monedas mezcladas el detalle por moneda vive en `items`
+  // y la bandeja del dueño muestra un total por cada moneda.
   const total = items.reduce((acc, i) => acc + i.price * i.qty, 0)
   const buyerName = String(body.buyerName ?? '').trim().slice(0, 60) || null
   const buyerNote = String(body.buyerNote ?? '').trim().slice(0, 200) || null

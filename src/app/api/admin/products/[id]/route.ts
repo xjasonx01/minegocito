@@ -16,6 +16,10 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     if (body.description !== undefined) data.description = String(body.description).trim() || null
     if (body.descriptionEn !== undefined) data.descriptionEn = String(body.descriptionEn).trim() || null
     if (body.price !== undefined) data.price = Number(body.price) || 0
+    // Moneda de ESTE producto (CUP | USD | EUR); valor inválido = no cambia
+    if (body.currency !== undefined && ['CUP', 'USD', 'EUR'].includes(String(body.currency))) {
+      data.currency = String(body.currency)
+    }
     if (body.stock !== undefined) {
       // null/vacío = producto único; número >= 0 = unidades disponibles (0 = agotado)
       const n = Math.round(Number(body.stock))
