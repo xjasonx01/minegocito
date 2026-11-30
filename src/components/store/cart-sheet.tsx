@@ -3,14 +3,20 @@
 // Panel lateral del carrito: lista del pedido con cantidades, datos
 // opcionales del comprador y botón "Comprar por WhatsApp" que abre un chat
 // con el dueño del negocio llevando todos los productos y el total.
+//
+// Cada producto se cobra en SU moneda (puede haber monedas mezcladas y el
+// total se muestra agrupado por moneda) y, si la cantidad alcanza el umbral
+// mayorista definido por el dueño, el precio anterior se muestra tachado
+// junto al nuevo precio mayorista.
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import {
   Minus,
   PackageOpen,
   Plus,
   Send,
   ShoppingCart,
+  Tag,
   Trash2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -24,9 +30,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { Badge } from '@/components/ui/badge'
 import { useLang } from '@/lib/lang-context'
 import { useCart } from '@/lib/cart-store'
-import { formatPrice, pick, type Business } from '@/components/store/types'
+import { isWholesaleApplied, unitPriceFor } from '@/lib/pricing'
+import { fillTemplate, formatPrice, formatTotalsByCurrency, pick, type Business } from '@/components/store/types'
 
 type Props = {
   business: Business
@@ -36,7 +44,20 @@ type Props = {
 
 export function CartSheet({ business, open, onOpenChange }: Props) {
   const { lang, t } = useLang()
-  const { items, count, total, setQty, remove, clear } = useCart(business.id)
+  // Precio unitario vigente según la cantidad (venta mayorista) y moneda por
+  // defecto para los carritos guardados sin moneda. El servidor recalcula
+  // igual al registrar el pedido.
+  const priceFor = useCallback(
+    (productId: string, qty: number) => {
+      const p = business.products.find((pr) => pr.id === productId)
+      return p ? unitPriceFor(p, qty) : undefined
+    },
+    [business.products],
+  )
+  const { items, count, totals, setQty, remove, clear } = useCart(business.id, {
+    defaultCurrency: business.currency,
+    priceFor,
+  })
   const [buyerName, setBuyerName] = useState('')
   const [note, setNote] = useState('')
   const [sent, setSent] = useState(false)
@@ -60,10 +81,20 @@ export function CartSheet({ business, open, onOpenChange }: Props) {
     }
     lines.push('')
     for (const item of items) {
-      lines.push(`• ${item.qty} × ${item.name} — ${formatPrice(item.price * item.qty, business.currency)}`)
+      // Precio y moneda reales del catálogo (mayorista si la cantidad lo activa)
+      const product = business.products.find((p) => p.id === item.productId)
+      const cur = item.currency || business.currency
+      const unit = product ? unitPriceFor(product, item.qty) : item.price
+      const applied = product ? isWholesaleApplied(product, item.qty) : false
+      const line = formatPrice(unit * item.qty, cur)
+      if (applied) {
+        lines.push(`• ${item.qty} × ${item.name} — ${line} (${t('whatsappWholesaleTag')}: ${formatPrice(unit, cur)})`)
+      } else {
+        lines.push(`• ${item.qty} × ${item.name} — ${line}`)
+      }
     }
     lines.push('')
-    lines.push(`${lang === 'en' ? 'Total' : 'Total'}: ${formatPrice(total, business.currency)}`)
+    lines.push(`${lang === 'en' ? 'Total' : 'Total'}: ${formatTotalsByCurrency(totals)}`)
     if (buyerName.trim()) {
       lines.push('')
       lines.push(`${lang === 'en' ? 'Name' : 'Nombre'}: ${buyerName.trim()}`)
@@ -165,12 +196,28 @@ export function CartSheet({ business, open, onOpenChange }: Props) {
             <div className="flex-1 overflow-y-auto px-4 py-3">
               <ul className="space-y-3">
                 {items.map((item) => {
-                  // Stock definido por el dueño para este producto
-                  // (si el producto ya no está en el catálogo, no se puede aumentar)
-                  const stock = business.products.find((p) => p.id === item.productId)?.stock
+                  // Producto en el catálogo: define stock, precio vigente
+                  // (mayorista si la cantidad alcanza el umbral) y moneda
+                  // (si el producto ya no está, se usa lo guardado en el carrito)
+                  const product = business.products.find((p) => p.id === item.productId)
+                  const stock = product?.stock
                   const maxQty = Math.max(1, stock ?? item.qty)
                   const atMax = item.qty >= maxQty
                   const soldOut = stock === 0
+                  const cur = item.currency || business.currency
+                  const unit = product ? unitPriceFor(product, item.qty) : item.price
+                  const baseUnit = product ? product.price : item.price
+                  const applied = product ? isWholesaleApplied(product, item.qty) : false
+                  // Pista mayorista mientras no se alcanza el umbral
+                  const wsQty = product?.wholesaleQty ?? null
+                  const wsPrice = product?.wholesalePrice ?? null
+                  const wsHint =
+                    !applied && wsQty != null && wsPrice != null && !soldOut
+                      ? fillTemplate(t('wholesaleMoreNeeded'), {
+                          qty: Math.max(0, wsQty - item.qty),
+                          price: formatPrice(wsPrice, cur),
+                        })
+                      : null
                   return (
                     <li key={item.productId} className="rounded-lg border p-3">
                       <div className="flex items-start justify-between gap-2">
@@ -187,7 +234,19 @@ export function CartSheet({ business, open, onOpenChange }: Props) {
                       </div>
                       <div className="mt-2 flex items-center justify-between gap-2">
                         <span className="text-xs text-muted-foreground">
-                          {formatPrice(item.price, business.currency)} × {item.qty}
+                          {/* Precio anterior tachado + nuevo precio mayorista */}
+                          {applied ? (
+                            <>
+                              <s className="mr-1">{formatPrice(baseUnit, cur)}</s>
+                              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                                {formatPrice(unit, cur)}
+                              </span>
+                            </>
+                          ) : (
+                            formatPrice(unit, cur)
+                          )}
+                          {' × '}
+                          {item.qty}
                         </span>
                         {/* Control de cantidad, con tope de stock */}
                         <div className="flex items-center gap-1">
@@ -224,9 +283,19 @@ export function CartSheet({ business, open, onOpenChange }: Props) {
                                 : `${t('stockRemaining')}: ${maxQty - item.qty}`}
                         </span>
                         <span className="text-sm font-bold text-amber-600">
-                          {formatPrice(item.price * item.qty, business.currency)}
+                          {formatPrice(unit * item.qty, cur)}
                         </span>
                       </div>
+                      {applied && (
+                        <Badge className="mt-2 bg-emerald-600 text-white hover:bg-emerald-600">
+                          <Tag className="mr-1 h-3 w-3" /> {t('wholesaleBadge')}
+                        </Badge>
+                      )}
+                      {wsHint && !applied && (
+                        <p className="mt-1 text-[11px] font-medium leading-tight text-emerald-600 dark:text-emerald-400">
+                          {wsHint}
+                        </p>
+                      )}
                     </li>
                   )
                 })}
@@ -253,7 +322,7 @@ export function CartSheet({ business, open, onOpenChange }: Props) {
             <SheetFooter className="border-t">
               <div className="flex items-center justify-between text-base font-bold">
                 <span>{t('cartTotal')}</span>
-                <span className="text-amber-600">{formatPrice(total, business.currency)}</span>
+                <span className="text-amber-600">{formatTotalsByCurrency(totals)}</span>
               </div>
               <Separator />
               {waNumber ? (

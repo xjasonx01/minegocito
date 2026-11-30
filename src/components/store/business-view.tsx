@@ -1,16 +1,18 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { ArrowLeft, Clock, Globe, Instagram, Mail, MapPin, MessageCircle, Minus, Package, Phone, Facebook, Plus, Send, ShoppingCart } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { useLang } from '@/lib/lang-context'
 import { useCart } from '@/lib/cart-store'
+import { useToast } from '@/hooks/use-toast'
 import { ContactButtons, InfoRow, Stars, CategoryIcon } from '@/components/store/ui-bits'
 import { MapPreview } from '@/components/store/map-preview'
 import { CartSheet } from '@/components/store/cart-sheet'
-import { formatPrice, pick, type Business, type Product } from '@/components/store/types'
+import { isWholesaleApplied, unitPriceFor } from '@/lib/pricing'
+import { fillTemplate, formatPrice, formatTotalsByCurrency, pick, type Business, type Product } from '@/components/store/types'
 
 type Props = {
   business: Business
@@ -19,7 +21,17 @@ type Props = {
 
 export function BusinessView({ business, onBack }: Props) {
   const { lang, t } = useLang()
-  const cart = useCart(business.id)
+  // Precio unitario vigente según la cantidad (venta mayorista) y moneda por
+  // defecto para los carritos guardados sin moneda. El servidor recalcula
+  // igual al registrar el pedido.
+  const priceFor = useCallback(
+    (productId: string, qty: number) => {
+      const p = business.products.find((pr) => pr.id === productId)
+      return p ? unitPriceFor(p, qty) : undefined
+    },
+    [business.products],
+  )
+  const cart = useCart(business.id, { defaultCurrency: business.currency, priceFor })
   const [cartOpen, setCartOpen] = useState(false)
 
   const hasContactInfo = !!(business.address || business.phone || business.hours || business.email ||
@@ -175,7 +187,7 @@ export function BusinessView({ business, onBack }: Props) {
         ) : (
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {business.products.map((p) => (
-              <ProductCard key={p.id} product={p} currency={business.currency} qty={cart.qtyOf(p.id)} onAdd={cart.add} onSetQty={cart.setQty} />
+              <ProductCard key={p.id} product={p} fallbackCurrency={business.currency} qty={cart.qtyOf(p.id)} onAdd={cart.add} onSetQty={cart.setQty} />
             ))}
           </div>
         )}
@@ -186,14 +198,14 @@ export function BusinessView({ business, onBack }: Props) {
         <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center px-4">
           <Button
             size="lg"
-            className="h-12 rounded-full bg-amber-500 px-5 text-base font-bold text-white shadow-xl hover:bg-amber-600 sm:px-6"
+            className="h-12 max-w-full rounded-full bg-amber-500 px-5 text-base font-bold text-white shadow-xl hover:bg-amber-600 sm:px-6"
             onClick={() => setCartOpen(true)}
           >
-            <ShoppingCart className="mr-2 h-5 w-5" />
+            <ShoppingCart className="mr-2 h-5 w-5 shrink-0" />
             {cart.count} {cart.count === 1 ? t('cartItemSingular') : t('cartItemsPlural')}
             <span aria-hidden>·</span>
-            {formatPrice(cart.total, business.currency)}
-            <span className="ml-1 hidden sm:inline">· {t('cartViewOrder')}</span>
+            <span className="truncate">{formatTotalsByCurrency(cart.totals)}</span>
+            <span className="ml-1 hidden shrink-0 sm:inline">· {t('cartViewOrder')}</span>
           </Button>
         </div>
       )}
@@ -207,26 +219,69 @@ export function BusinessView({ business, onBack }: Props) {
 // Tarjeta de producto con control para agregar al carrito (o ajustar la
 // cantidad si ya está agregado). La cantidad nunca supera el stock que el
 // dueño definió; si no definió stock, el producto es único (máximo 1).
+// Cada producto se muestra y cobra en SU propia moneda y, si el dueño definió
+// venta mayorista, al llegar a la cantidad N el precio por unidad baja y se
+// avisa al comprador con una notificación y el precio tachado en el carrito.
 function ProductCard({
   product,
-  currency,
+  fallbackCurrency,
   qty,
   onAdd,
   onSetQty,
 }: {
   product: Product
-  currency: string
+  fallbackCurrency: string
   qty: number
-  onAdd: (item: { productId: string; name: string; price: number }, qty?: number, max?: number) => void
+  onAdd: (item: { productId: string; name: string; price: number; currency: string }, qty?: number, max?: number) => void
   onSetQty: (productId: string, qty: number, max?: number) => void
 }) {
   const { lang, t } = useLang()
+  const { toast } = useToast()
   const name = pick(lang, product.name, product.nameEn)
+  const currency = product.currency || fallbackCurrency
   const inCart = qty > 0
   const maxQty = Math.max(1, product.stock ?? 1)
   const atMax = qty >= maxQty
   const soldOut = product.stock === 0
   const remaining = Math.max(0, maxQty - qty)
+
+  // Configuración mayorista del producto (cantidad N y precio por unidad)
+  const wsQty = product.wholesaleQty
+  const wsPrice = product.wholesalePrice
+  const hasWholesale = wsQty != null && wsPrice != null
+
+  // Precio unitario mostrado: el mayorista cuando la cantidad (actual o la
+  // primera unidad a agregar) alcanza el umbral; si no, el normal.
+  const displayQty = Math.max(qty, 1)
+  const unit = unitPriceFor(product, displayQty)
+  const wholesaleNow = isWholesaleApplied(product, displayQty)
+
+  // Aviso al alcanzar el umbral mayorista: el precio cambió por la compra
+  function notifyWholesale(nextQty: number, prevQty: number) {
+    if (!hasWholesale || wsQty == null || wsPrice == null) return
+    if (prevQty < wsQty && nextQty >= wsQty) {
+      toast({
+        title: t('wholesaleAppliedTitle'),
+        description: fillTemplate(t('wholesaleAppliedDesc'), {
+          qty: wsQty,
+          name,
+          old: formatPrice(product.price, currency),
+          new: formatPrice(wsPrice, currency),
+        }),
+      })
+    }
+  }
+
+  function changeQty(next: number) {
+    const capped = Math.min(Math.max(1, next), maxQty)
+    notifyWholesale(capped, qty)
+    onSetQty(product.id, capped, maxQty)
+  }
+
+  function addOne() {
+    notifyWholesale(Math.min(qty + 1, maxQty), qty)
+    onAdd({ productId: product.id, name, price: product.price, currency }, 1, maxQty)
+  }
 
   // Texto de disponibilidad según el estado
   const stockHint = soldOut
@@ -236,6 +291,19 @@ function ProductCard({
       : inCart
         ? (remaining > 0 ? `${t('stockRemaining')}: ${remaining}` : t('stockMaxReached'))
         : `${t('stockAvailableLabel')}: ${maxQty}`
+
+  // Pista de venta mayorista: cuántas unidades faltan (o si ya está aplicado)
+  const wholesaleHint = !soldOut && hasWholesale ? (
+    wholesaleNow
+      ? fillTemplate(t('wholesaleTierHint'), {
+          qty: wsQty as number,
+          price: formatPrice(wsPrice as number, currency),
+        })
+      : fillTemplate(t('wholesaleMoreNeeded'), {
+          qty: Math.max(0, (wsQty as number) - qty),
+          price: formatPrice(wsPrice as number, currency),
+        })
+  ) : null
 
   return (
     <Card className="flex h-full flex-col overflow-hidden transition-shadow hover:shadow-md">
@@ -256,11 +324,16 @@ function ProductCard({
       <CardContent className="flex flex-1 flex-col space-y-1 p-4">
         <div className="flex items-start justify-between gap-2">
           <h3 className="font-semibold leading-snug">{name}</h3>
-          <span className="whitespace-nowrap font-bold text-amber-600">{formatPrice(product.price, currency)}</span>
+          <span className="whitespace-nowrap font-bold text-amber-600">{formatPrice(unit, currency)}</span>
         </div>
         {pick(lang, product.description, product.descriptionEn) && (
           <p className="text-xs leading-relaxed text-muted-foreground">
             {pick(lang, product.description, product.descriptionEn)}
+          </p>
+        )}
+        {wholesaleHint && (
+          <p className="text-[11px] font-medium leading-tight text-emerald-600 dark:text-emerald-400">
+            {wholesaleHint}
           </p>
         )}
         {/* Agregar al carrito / ajustar cantidad, con tope de stock */}
@@ -275,7 +348,7 @@ function ProductCard({
                 variant="ghost"
                 size="icon"
                 className="h-7 w-7 rounded-full hover:bg-amber-500/20"
-                onClick={() => onSetQty(product.id, qty - 1, maxQty)}
+                onClick={() => changeQty(qty - 1)}
                 aria-label={t('cartDecrease')}
               >
                 <Minus className="h-4 w-4" />
@@ -285,7 +358,7 @@ function ProductCard({
                 variant="ghost"
                 size="icon"
                 className="h-7 w-7 rounded-full hover:bg-amber-500/20"
-                onClick={() => onSetQty(product.id, qty + 1, maxQty)}
+                onClick={() => changeQty(qty + 1)}
                 disabled={atMax}
                 aria-label={atMax ? t('stockMaxReached') : t('cartIncrease')}
               >
@@ -301,7 +374,7 @@ function ProductCard({
               size="sm"
               variant="outline"
               className="border-amber-600 font-semibold text-amber-700 hover:bg-amber-500 hover:text-white dark:border-amber-500 dark:text-amber-400 dark:hover:bg-amber-500 dark:hover:text-white"
-              onClick={() => onAdd({ productId: product.id, name, price: product.price }, 1, maxQty)}
+              onClick={addOne}
             >
               <Plus className="mr-1 h-4 w-4" /> {t('addToCart')}
             </Button>
