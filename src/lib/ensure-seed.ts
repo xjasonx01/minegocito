@@ -116,7 +116,7 @@ async function ensureOrderTable(isPostgres: boolean) {
       await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "Order_businessId_idx" ON "Order"("businessId")`)
     } catch (e) {
       const msg = String((e as { message?: string })?.message || e)
-      if (!msg.toLowerCase().includes('duplicate column')) throw e
+      if (!msg.toLowerCase().includes('already exists')) throw e
     }
   }
 }
