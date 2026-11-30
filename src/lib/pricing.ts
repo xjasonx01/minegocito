@@ -1,5 +1,5 @@
 // Reglas de precio compartidas por el frontend (carrito, fichas) y las rutas
-// API (pedido y concretado). Única fuente de verdad de la venta mayorista,
+// API (pedido y venta). Única fuente de verdad de la venta mayorista,
 // para que lo que ve el comprador siempre coincida con lo que cobra el server.
 //
 // Venta mayorista: el dueño define en cada producto una cantidad N y un

@@ -142,7 +142,7 @@ model Order {
   total      Float
   buyerName  String?
   buyerNote  String?
-  // pendiente | concretado | cancelado
+  // pendiente | vendido | cancelado ("concretado" en pedidos anteriores a la renombración)
   status     String   @default("pendiente")
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
