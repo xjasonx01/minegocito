@@ -91,7 +91,8 @@ model Business {
   rating        Float     @default(4.5)
   featured      Boolean   @default(false)
   delivery      Boolean   @default(false)
-  // Moneda en la que el dueño vende sus productos: CUP | USD | EUR
+  // Moneda por defecto del negocio para los PRODUCTOS NUEVOS: CUP | USD |
+  // EUR. La moneda real de venta se elige producto a producto (Product.currency).
   currency      String    @default("CUP")
   active        Boolean   @default(true)
   sortOrder     Int       @default(0)
@@ -113,9 +114,17 @@ model Product {
   description   String?
   descriptionEn String?
   price         Float
+  // Moneda en la que se vende ESTE producto: CUP | USD | EUR. El dueño la
+  // elige por producto y puede editarla para cambiar la moneda de su stock;
+  // los productos anteriores a esta versión conservan la moneda del negocio.
+  currency      String   @default("CUP")
   // Stock disponible. null = producto único (se puede comprar 1 sola vez).
   // N >= 1 = el comprador puede pedir hasta N unidades.
   stock         Int?
+  // Venta mayorista definida por el dueño: a partir de wholesaleQty unidades
+  // se cobra wholesalePrice por unidad (menor que price). null = sin mayorista.
+  wholesaleQty   Int?
+  wholesalePrice Float?
   imageUrl      String?
   sortOrder     Int      @default(0)
   active        Boolean  @default(true)

@@ -51,6 +51,24 @@ async function ensureBusinessColumns() {
   // Stock de productos (null = producto único, se compra 1 sola vez;
   // 0 = agotado). Se añade de forma idempotente igual que las demás columnas.
   await ensureColumns('Product', [['stock', 'INTEGER']], isPostgres)
+  // Moneda por producto (CUP | USD | EUR) y venta mayorista. Columnas nuevas
+  // del modelo Product, añadidas de forma idempotente.
+  await ensureColumns(
+    'Product',
+    [
+      ['currency', 'TEXT'],
+      ['wholesaleQty', 'INTEGER'],
+      ['wholesalePrice', isPostgres ? 'DOUBLE PRECISION' : 'REAL'],
+    ],
+    isPostgres,
+  )
+  // ALTER TABLE ADD COLUMN deja la columna vacía en las filas existentes:
+  // los productos creados antes de esta versión se quedan con la moneda que
+  // tenía su negocio (así su stock sigue cobrándose igual) y solo quedan en
+  // CUP los que no tengan negocio con moneda definida. Idempotente.
+  await db.$executeRawUnsafe(
+    `UPDATE "Product" SET "currency" = COALESCE((SELECT b."currency" FROM "Business" b WHERE b."id" = "Product"."businessId"), 'CUP') WHERE "currency" IS NULL`,
+  )
   // Tabla Order (bandeja de pedidos del dueño). Igual que las columnas
   // nuevas, se crea sin pasos manuales de migración al desplegar.
   await ensureOrderTable(isPostgres)
@@ -98,7 +116,7 @@ async function ensureOrderTable(isPostgres: boolean) {
       await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "Order_businessId_idx" ON "Order"("businessId")`)
     } catch (e) {
       const msg = String((e as { message?: string })?.message || e)
-      if (!msg.toLowerCase().includes('already exists')) throw e
+      if (!msg.toLowerCase().includes('duplicate column')) throw e
     }
   }
 }
