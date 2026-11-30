@@ -1,4 +1,4 @@
-# Minegocito — Carrito, stock, bandeja de pedidos, moneda y accesibilidad
+# Minegocito — Carrito, stock, bandeja de pedidos, moneda por producto, mayorista y accesibilidad
 
 Con estos archivos tu app mantiene tres funcionalidades que trabajan juntas y
 suma tres mejoras nuevas:
@@ -13,20 +13,41 @@ suma tres mejoras nuevas:
 
 Mejoras de esta versión:
 
+- **Moneda de venta por producto** — el negocio conserva su moneda (CUP, USD
+  o EUR), que ahora es la **moneda por defecto de sus productos nuevos**. En
+  el formulario de cada producto el dueño elige la **moneda de venta de ESE
+  producto** y puede cambiarla cuando quiera (también del stock ya creado).
+  Catálogo, carrito, mensaje de WhatsApp, bandeja de pedidos y diálogo de
+  concretar muestran cada precio en la moneda del producto. Si el pedido
+  mezcla monedas, los totales se agrupan (`1.500 CUP + $45`). Los productos
+  creados antes de esta versión se migran solos a la moneda que tenía su
+  negocio, así que se cobran exactamente igual que hasta ahora.
+- **Venta mayorista (venta al por mayor)** — en el formulario de cada
+  producto el dueño define una **cantidad mínima** (desde 2) y un **precio
+  por unidad al por mayor**, que debe ser **menor al precio normal** (las dos
+  casillas o ninguna, validado en el formulario y en la API). Cuando el
+  comprador lleva esa cantidad o más, **cada unidad se cobra al precio
+  mayorista** y el total del carrito se recalcula en vivo. La tarjeta muestra
+  la oferta («Mayorista: faltan 10 → $2/u») y al alcanzarla, el aviso
+  «¡Precio mayorista aplicado!» con el precio normal tachado. El servidor
+  aplica la misma regla al registrar y al concretar el pedido (las reglas
+  viven en `src/lib/pricing.ts`, única fuente de verdad).
 - **Ver/ocultar la contraseña (icono de ojo)** — en cada campo de contraseña
   (acceso del dueño, acceso del desarrollador, crear cuenta de dueño y cambios
   de contraseña) hay un botón con icono de ojo que muestra u oculta lo que se
   está escribiendo.
-- **Moneda de venta del negocio** — al crear (o editar) su negocio, el dueño
-  elige en un desplegable si vende en **CUP**, **USD** o **EUR**. Todos los
-  precios de su catálogo, carrito, pedidos y mensaje de WhatsApp se muestran
-  en esa moneda (`1.000 CUP`, `$30`, `25 €`). Los negocios creados antes de
-  esta versión quedan en CUP automáticamente.
+- **Moneda por defecto del negocio** — al crear (o editar) su negocio, el
+  dueño elige en un desplegable si vende por defecto en **CUP**, **USD** o
+  **EUR** (`1.000 CUP`, `$30`, `25 €`). Es la moneda con la que se crean sus
+  productos nuevos; los negocios anteriores quedan en CUP automáticamente.
 - **Ajuste del pedido antes de descontar el stock** — al pulsar «Concretar»
   se abre un diálogo donde el dueño ve lo que el comprador pidió y ajusta lo
   que realmente vendió: cambia cantidades, quita productos o agrega otros del
   catálogo. Al aceptar, se descuenta del stock **exactamente esa lista** y el
-  registro del pedido queda con esa lista final y su total.
+  registro del pedido queda con esa lista final y su total. Al cambiar
+  cantidades, el precio por unidad se recalcula con la regla mayorista
+  vigente (igual que hará el servidor); los productos ya eliminados del
+  catálogo conservan el precio guardado del pedido.
 
 ## Cómo funciona el stock
 
@@ -53,7 +74,7 @@ Mejoras de esta versión:
    WhatsApp nunca se bloquea — la bandeja es un extra, no un requisito.
 2. En el panel del dueño aparece la sección **«Pedidos recibidos»** con un
    contador de pendientes. Cada pedido muestra: estado, fecha, productos con
-   sus importes (en la moneda del negocio), total, comprador y nota.
+   sus importes (en la moneda del producto), total, comprador y nota.
 3. El dueño decide con dos botones:
    - **«Concretar»** abre un diálogo para ajustar la venta: suma o resta
      cantidades (con el stock de referencia y la pista «Pidió: N»), quita
@@ -73,12 +94,47 @@ Mejoras de esta versión:
    pedido: el comprador no puede enviar precios inventados ni cantidades por
    encima del stock disponible.
 
+## Cómo funciona la venta mayorista
+
+- En el formulario de cada producto, la caja **«Venta mayorista»** tiene dos
+  casillas: **cantidad mínima** (a partir de 2) y **precio por unidad al por
+  mayor**. Se guardan juntas: si dejas una vacía, el producto queda sin
+  mayorista. El precio mayorista debe ser **menor al precio normal**.
+- En el catálogo público:
+  - Con menos de la cantidad mínima, el producto se cobra a su precio normal
+    y la tarjeta (o la línea del carrito) muestra cuánto falta: «Mayorista:
+    faltan {qty} → {price}/u».
+  - Al llegar a la cantidad mínima, cada unidad pasa a cobrarse al precio
+    mayorista: aparece «¡Precio mayorista aplicado!», el precio normal se
+    muestra **tachado** y el total del carrito se recalcula al momento.
+- La regla vive en `src/lib/pricing.ts` y la aplican **el servidor** al
+  registrar el pedido (precios y cantidades reales contra la base de datos) y
+  al concretarlo, así que el dueño cobra exactamente lo que el comprador vio.
+
+## Cómo funciona la moneda por producto
+
+- El negocio define su **moneda por defecto** (CUP, USD o EUR) como hasta
+  ahora: es la moneda con la que se crean sus productos nuevos.
+- En el formulario de cada producto, el desplegable **«Moneda de venta»**
+  permite elegir CUP, USD o EUR para ese producto concreto, y se puede
+  cambiar en cualquier momento (también para el stock ya creado).
+- Todos los lugares donde se muestra un precio (tarjetas, catálogo, carrito,
+  barra flotante, mensaje de WhatsApp, bandeja de pedidos y diálogo para
+  concretar) usan la moneda de cada producto.
+- Cuando un pedido mezcla monedas, los totales se agrupan: `1.500 CUP + $45`.
+- Los productos anteriores a esta versión se migran solos a la moneda que
+  tenía su negocio: no cambia nada para ellos hasta que el dueño edite la
+  moneda del producto.
+
 ## Después del push: NO necesitas migración manual
 
 La primera petición que llegue a la app ejecuta el auto-ajuste que ya usaba tu
 proyecto: añade la **columna `currency`** a `Business` (rellenando los
-negocios existentes con `CUP`) de forma idempotente, igual que la tabla
-`Order` y la columna `stock` de la versión anterior, en PostgreSQL/Neon y en
-SQLite. Solo asegúrate de que el despliegue haga `npm install` + `npm run
-build` como siempre (el cliente de Prisma se regenera en el postinstall). Si
-prefieres migrar a mano, `npx prisma db push` logra lo mismo.
+negocios existentes con `CUP`) y las columnas nuevas de `Product`
+(`currency`, `wholesaleQty`, `wholesalePrice`) de forma idempotente, igual que
+la tabla `Order` y la columna `stock` de las versiones anteriores, en
+PostgreSQL/Neon y en SQLite. Los productos existentes quedan con la moneda que
+tenía su negocio y sin mayorista: no hay que rellenar nada a mano. Solo
+asegúrate de que el despliegue haga `npm install` + `npm run build` como
+siempre (el cliente de Prisma se regenera en el postinstall). Si prefieres
+migrar a mano, `npx prisma db push` logra lo mismo.
