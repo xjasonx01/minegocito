@@ -14,8 +14,11 @@ export type CartItem = {
   productId: string
   /** Nombre ya resuelto en el idioma activo al momento de agregarlo */
   name: string
-  /** Precio unitario en CUP */
+  /** Precio unitario normal del producto (el mayorista lo aplica priceFor) */
   price: number
+  /** Moneda en la que se vende este producto: CUP | USD | EUR.
+   *  Los carritos guardados antes de esta versión llegan sin moneda (''). */
+  currency: string
   qty: number
 }
 
@@ -48,6 +51,7 @@ function readCart(): CartState {
             productId: i.productId,
             name: typeof i.name === 'string' ? i.name : '',
             price: i.price,
+            currency: typeof i.currency === 'string' ? i.currency : '',
             qty: Math.max(1, Math.round(Number(i.qty) || 1)),
           }))
       }
@@ -129,12 +133,23 @@ export const cartStore = {
   },
 }
 
+export type CartOptions = {
+  /** Moneda por defecto para items guardados sin moneda (carritos viejos) */
+  defaultCurrency?: string
+  /**
+   * Precio unitario vigente según la cantidad (venta mayorista). Si el
+   * producto ya no está en el catálogo debe devolver undefined y entonces
+   * se usa el precio guardado en el carrito.
+   */
+  priceFor?: (productId: string, qty: number) => number | undefined
+}
+
 export type CartSummary = {
   items: CartItem[]
   /** Unidades totales (sumando cantidades) */
   count: number
-  /** Importe total en CUP */
-  total: number
+  /** Importe total POR MONEDA: cada producto puede venderse en la suya */
+  totals: Record<string, number>
   /** Cantidad actual de un producto concreto */
   qtyOf: (productId: string) => number
   add: (item: Omit<CartItem, 'qty'>, qty?: number, max?: number) => void
@@ -144,7 +159,7 @@ export type CartSummary = {
 }
 
 /** Hook para leer y manipular el carrito de un negocio concreto */
-export function useCart(businessId: string): CartSummary {
+export function useCart(businessId: string, options?: CartOptions): CartSummary {
   const state = useSyncExternalStore(
     cartStore.subscribe,
     cartStore.getSnapshot,
@@ -170,10 +185,21 @@ export function useCart(businessId: string): CartSummary {
     [items],
   )
 
+  // Totales por moneda, con el precio unitario vigente (mayorista si la
+  // cantidad alcanza el umbral que definió el dueño).
+  const defaultCurrency = options?.defaultCurrency
+  const priceFor = options?.priceFor
+  const totals: Record<string, number> = {}
+  for (const item of items) {
+    const cur = item.currency || defaultCurrency || 'CUP'
+    const unit = priceFor ? (priceFor(item.productId, item.qty) ?? item.price) : item.price
+    totals[cur] = (totals[cur] ?? 0) + unit * item.qty
+  }
+
   return {
     items,
     count: items.reduce((acc, i) => acc + i.qty, 0),
-    total: items.reduce((acc, i) => acc + i.qty * i.price, 0),
+    totals,
     qtyOf,
     add,
     setQty,
