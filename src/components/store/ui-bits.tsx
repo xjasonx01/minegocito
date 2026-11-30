@@ -94,6 +94,7 @@ export function BusinessCard({ business, onOpen }: { business: Business; onOpen:
     >
       <div className="relative aspect-[16/9] w-full overflow-hidden bg-muted">
         {business.coverUrl ? (
+           
           <img
             src={business.coverUrl}
             alt={business.name}
@@ -184,7 +185,7 @@ export function ContactButtons({ business }: { business: Business }) {
         <Button
           asChild
           variant="outline"
-          className="border-sky-600 text-sky-700 hover:bg-sky-50 hover:text-sky-800 dark:text-sky-400 dark:hover:bg-emerald-950/40 dark:hover:text-sky-300"
+          className="border-sky-600 text-sky-700 hover:bg-sky-50 hover:text-sky-800 dark:text-sky-400 dark:hover:bg-sky-950/40 dark:hover:text-sky-300"
         >
           <a href={business.telegramGroup} target="_blank" rel="noopener noreferrer">
             <Send className="mr-2 h-4 w-4" /> {t('telegramGroup')}
