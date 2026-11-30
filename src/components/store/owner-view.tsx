@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  ExternalLink, Loader2, Lock, MapPin, Package, Pencil, Plus, Settings2, Store, Trash2,
+  ClipboardList, ExternalLink, Loader2, Lock, MapPin, Package, Pencil, Plus, Settings2, Store, Trash2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -38,6 +38,10 @@ type OwnerMeData = {
   categories: Category[]
   provinces: Province[]
 }
+
+// Secciones del panel del dueño, navegables con botones como en el panel
+// del desarrollador.
+type OwnerTab = 'pedidos' | 'negocio' | 'catalogo' | 'cuenta'
 
 export function OwnerView({ onDataChanged }: { onDataChanged?: () => void | Promise<void> }) {
   const { t } = useLang()
@@ -182,6 +186,9 @@ function OwnerDashboard({
 }) {
   const [deleteProduct, setDeleteProduct] = useState<Product | null>(null)
   const [productDialog, setProductDialog] = useState<{ open: boolean; editing: Product | null }>({ open: false, editing: null })
+  // Sección activa y pedidos pendientes (badge del botón "Pedidos recibidos")
+  const [tab, setTab] = useState<OwnerTab>('pedidos')
+  const [pendingCount, setPendingCount] = useState(0)
 
   const business = data.business
 
@@ -240,116 +247,146 @@ function OwnerDashboard({
             toast={toast}
             t={t}
           />
+          <AccountCard toast={toast} t={t} />
         </>
       ) : (
         <>
-          {/* Estado del negocio */}
-          <Card className="mt-6">
-            <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="truncate text-lg font-bold">{business.name}</h2>
-                  {business.active ? (
-                    <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">{t('ownerVisible')}</Badge>
-                  ) : (
-                    <Badge variant="secondary">OFF</Badge>
-                  )}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {pick('es', business.category.name, business.category.nameEn)} · {pick('es', business.municipality.name, business.municipality.nameEn)}, {pick('es', business.municipality.province.name, business.municipality.province.nameEn)} · /negocio/{business.slug}
-                </p>
-              </div>
-              <label className="flex shrink-0 items-center gap-2 text-sm font-medium">
-                <Switch
-                  checked={business.active}
-                  onCheckedChange={async (v) => {
-                    try {
-                      await api('/api/owner/business', 'PUT', { active: v })
-                      toast({ description: t('savedOk') })
-                      await reload()
-                    } catch {
-                      toast({ description: t('errorSaving'), variant: 'destructive' })
-                    }
-                  }}
-                />
-                {t('ownerVisible')}
-              </label>
-            </CardContent>
-          </Card>
-
-          {/* Bandeja de pedidos: los compradores que pulsan "Comprar por WhatsApp" */}
-          <OrdersCard business={business} onChanged={reload} toast={toast} t={t} />
-
-          {/* Formulario de edición */}
-          <BusinessForm
-            key={business.id + String(business.updatedAt)}
-            business={business}
-            categories={data.categories}
-            provinces={data.provinces}
-            onSaved={async () => {
-              toast({ description: t('ownerSaved') })
-              await reload()
-            }}
-            toast={toast}
-            t={t}
-          />
-
-          {/* Catálogo */}
-          <Card className="mt-6">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-lg font-bold">
-                  <Package className="h-5 w-5 text-amber-600" /> {t('ownerProducts')}
-                </h2>
-                <Button size="sm" className="bg-amber-600 hover:bg-amber-700" onClick={() => setProductDialog({ open: true, editing: null })}>
-                  <Plus className="mr-1.5 h-4 w-4" /> {t('addProduct')}
-                </Button>
-              </div>
-              <div className="mt-4 space-y-2">
-                {business.products.length === 0 && (
-                  <p className="py-6 text-center text-sm text-muted-foreground">{t('productsEmpty')}</p>
+          {/* Botones de navegación (mismo estilo que el panel de desarrollador):
+              cada botón lleva a su sección */}
+          <div className="mt-4 flex flex-wrap gap-2">
+            {(
+              [
+                ['pedidos', t('ordersTitle'), ClipboardList],
+                ['negocio', t('ownerEdit'), Pencil],
+                ['catalogo', t('ownerProducts'), Package],
+                ['cuenta', t('ownerAccount'), Settings2],
+              ] as [OwnerTab, string, React.ComponentType<{ className?: string }>][]
+            ).map(([key, label, Icon]) => (
+              <Button key={key} variant={tab === key ? 'default' : 'outline'} size="sm" className={tab === key ? 'bg-amber-600 hover:bg-amber-700' : ''} onClick={() => setTab(key)}>
+                <Icon className="mr-1.5 h-4 w-4" /> {label}
+                {key === 'pedidos' && pendingCount > 0 && (
+                  <Badge className="ml-1.5 bg-red-600 text-white hover:bg-red-600">{pendingCount}</Badge>
                 )}
-                {business.products.map((p) => (
-                  <div key={p.id} className="flex items-center gap-3 rounded-lg border p-3">
-                    <div className="h-12 w-16 shrink-0 overflow-hidden rounded-md bg-muted">
-                      {p.imageUrl && <img src={p.imageUrl} alt={p.name} className="h-full w-full object-cover" />}
+              </Button>
+            ))}
+          </div>
+
+          {/* Pedidos recibidos */}
+          {tab === 'pedidos' && (
+            <OrdersCard business={business} onChanged={reload} onPendingCount={setPendingCount} toast={toast} t={t} />
+          )}
+
+          {/* Editar mi negocito */}
+          {tab === 'negocio' && (
+            <>
+              {/* Estado del negocio */}
+              <Card className="mt-6">
+                <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="truncate text-lg font-bold">{business.name}</h2>
+                      {business.active ? (
+                        <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">{t('ownerVisible')}</Badge>
+                      ) : (
+                        <Badge variant="secondary">OFF</Badge>
+                      )}
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{p.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatPrice(p.price, p.currency || business.currency)} ·{' '}
-                        {p.stock == null
-                          ? t('stockUnique')
-                          : p.stock === 0
-                            ? t('stockSoldOut')
-                            : `${t('stockAvailableLabel')}: ${p.stock}`}
-                      </p>
-                    </div>
-                    {p.wholesaleQty != null && p.wholesalePrice != null && (
-                      <Badge variant="outline" className="shrink-0 border-emerald-600 text-emerald-700 dark:text-emerald-400">
-                        {fillTemplate(t('wholesaleTierHint'), {
-                          qty: p.wholesaleQty,
-                          price: formatPrice(p.wholesalePrice, p.currency || business.currency),
-                        })}
-                      </Badge>
-                    )}
-                    {!p.active && <Badge variant="secondary">OFF</Badge>}
-                    <Button variant="outline" size="sm" onClick={() => setProductDialog({ open: true, editing: p })} aria-label={t('edit')}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button variant="outline" size="sm" className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 dark:hover:text-red-400" onClick={() => setDeleteProduct(p)} aria-label={t('delete')}>
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {pick('es', business.category.name, business.category.nameEn)} · {pick('es', business.municipality.name, business.municipality.nameEn)}, {pick('es', business.municipality.province.name, business.municipality.province.nameEn)} · /negocio/{business.slug}
+                    </p>
                   </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
+                  <label className="flex shrink-0 items-center gap-2 text-sm font-medium">
+                    <Switch
+                      checked={business.active}
+                      onCheckedChange={async (v) => {
+                        try {
+                          await api('/api/owner/business', 'PUT', { active: v })
+                          toast({ description: t('savedOk') })
+                          await reload()
+                        } catch {
+                          toast({ description: t('errorSaving'), variant: 'destructive' })
+                        }
+                      }}
+                    />
+                    {t('ownerVisible')}
+                  </label>
+                </CardContent>
+              </Card>
+
+              {/* Formulario de edición */}
+              <BusinessForm
+                key={business.id + String(business.updatedAt)}
+                business={business}
+                categories={data.categories}
+                provinces={data.provinces}
+                onSaved={async () => {
+                  toast({ description: t('ownerSaved') })
+                  await reload()
+                }}
+                toast={toast}
+                t={t}
+              />
+            </>
+          )}
+
+          {/* Mi catálogo */}
+          {tab === 'catalogo' && (
+            <Card className="mt-6">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between">
+                  <h2 className="flex items-center gap-2 text-lg font-bold">
+                    <Package className="h-5 w-5 text-amber-600" /> {t('ownerProducts')}
+                  </h2>
+                  <Button size="sm" className="bg-amber-600 hover:bg-amber-700" onClick={() => setProductDialog({ open: true, editing: null })}>
+                    <Plus className="mr-1.5 h-4 w-4" /> {t('addProduct')}
+                  </Button>
+                </div>
+                <div className="mt-4 space-y-2">
+                  {business.products.length === 0 && (
+                    <p className="py-6 text-center text-sm text-muted-foreground">{t('productsEmpty')}</p>
+                  )}
+                  {business.products.map((p) => (
+                    <div key={p.id} className="flex items-center gap-3 rounded-lg border p-3">
+                      <div className="h-12 w-16 shrink-0 overflow-hidden rounded-md bg-muted">
+                        {p.imageUrl && <img src={p.imageUrl} alt={p.name} className="h-full w-full object-cover" />}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{p.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatPrice(p.price, p.currency || business.currency)} ·{' '}
+                          {p.stock == null
+                            ? t('stockUnique')
+                            : p.stock === 0
+                              ? t('stockSoldOut')
+                              : `${t('stockAvailableLabel')}: ${p.stock}`}
+                        </p>
+                      </div>
+                      {p.wholesaleQty != null && p.wholesalePrice != null && (
+                        <Badge variant="outline" className="shrink-0 border-emerald-600 text-emerald-700 dark:text-emerald-400">
+                          {fillTemplate(t('wholesaleTierHint'), {
+                            qty: p.wholesaleQty,
+                            price: formatPrice(p.wholesalePrice, p.currency || business.currency),
+                          })}
+                        </Badge>
+                      )}
+                      {!p.active && <Badge variant="secondary">OFF</Badge>}
+                      <Button variant="outline" size="sm" onClick={() => setProductDialog({ open: true, editing: p })} aria-label={t('edit')}>
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button variant="outline" size="sm" className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 dark:hover:text-red-400" onClick={() => setDeleteProduct(p)} aria-label={t('delete')}>
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Mi cuenta */}
+          {tab === 'cuenta' && <AccountCard toast={toast} t={t} />}
         </>
       )}
-
-      {/* Cuenta */}
-      <AccountCard toast={toast} t={t} />
 
       {/* Diálogo de producto */}
       {productDialog.open && (
