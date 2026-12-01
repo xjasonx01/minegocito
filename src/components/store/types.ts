@@ -52,6 +52,10 @@ export type Product = {
   wholesaleQty: number | null
   /** Precio unitario mayorista. null = sin mayorista */
   wholesalePrice: number | null
+  /** Media de las estrellas (1-5) que le dieron los visitantes. 0 = sin valorar */
+  rating: number
+  /** Valoraciones de visitantes recibidas (opcional por compatibilidad) */
+  ratingCount?: number
   imageUrl: string | null
   sortOrder: number
   active: boolean
@@ -99,6 +103,8 @@ export type ContactMessage = {
   id: string
   name: string
   contact: string
+  /** Teléfono (con WhatsApp) que dejó el aspirante a dueño para ser avisado */
+  phone: string | null
   message: string
   kind: string
   read: boolean

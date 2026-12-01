@@ -52,14 +52,19 @@ export function HomeView({ data, onOpenBusiness, onExplore }: Props) {
               submitSearch()
             }}
           >
+            {/* bg-white! vence al dark:bg-input/30 del Input base: el campo
+                queda blanco también en modo oscuro, con texto oscuro legible. */}
             <Input
-              className="h-11 border-transparent bg-white text-foreground shadow-lg placeholder:text-muted-foreground"
+              className="h-11 border-transparent bg-white! text-slate-900 shadow-lg placeholder:text-muted-foreground"
               placeholder={t('searchPlaceholder')}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               aria-label={t('searchPlaceholder')}
             />
-            <Button type="submit" size="icon" className="h-11 w-11 shrink-0 bg-slate-900 hover:bg-slate-800" aria-label="Search">
+            {/* Fondo slate-900 en ambos temas: el icono debe ser blanco fijo,
+                porque text-primary-foreground se vuelve casi negro en modo
+                oscuro y la lupa dejaba de verse. */}
+            <Button type="submit" size="icon" className="h-11 w-11 shrink-0 bg-slate-900 text-white hover:bg-slate-800" aria-label="Search">
               <Search className="h-5 w-5" />
             </Button>
           </form>
