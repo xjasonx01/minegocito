@@ -7,8 +7,9 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import {
-  ArrowLeft, Building2, Crown, KeyRound, Loader2, MapPin, MessageSquarePlus,
-  Package, Settings, Shield, Store, Trash2, TrendingUp, UserRoundPlus,
+  ArrowLeft, Building2, Check, Crown, Eye, Flag, KeyRound, Loader2, MapPin,
+  MessageSquarePlus, Package, Settings, Shield, ShieldAlert, Store, Trash2,
+  TrendingUp, UserRoundPlus,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -50,7 +51,7 @@ type OwnerRow = {
   createdAt: string
 }
 
-type Tab = 'resumen' | 'solicitudes' | 'negocios' | 'duenos' | 'ajustes'
+type Tab = 'resumen' | 'solicitudes' | 'reportes' | 'negocios' | 'duenos' | 'ajustes'
 
 export function DevView() {
   const { t } = useLang()
@@ -61,7 +62,7 @@ export function DevView() {
   const [owners, setOwners] = useState<OwnerRow[]>([])
   const [tab, setTab] = useState<Tab>('resumen')
   const [ownerDialog, setOwnerDialog] = useState(false)
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: 'business' | 'message' | 'owner'; id: string; name: string } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<{ kind: 'business' | 'message' | 'owner' | 'report'; id: string; name: string } | null>(null)
 
   const reload = useCallback(async () => {
     try {
@@ -90,6 +91,7 @@ export function DevView() {
       if (kind === 'business') await api(`/api/admin/businesses/${id}`, 'DELETE')
       if (kind === 'message') await api(`/api/admin/messages/${id}`, 'DELETE')
       if (kind === 'owner') await api(`/api/admin/owners/${id}`, 'DELETE')
+      if (kind === 'report') await api(`/api/admin/reports/${id}`, 'DELETE')
       toast({ description: t('deletedOk') })
       setDeleteTarget(null)
       await reload()
@@ -122,6 +124,8 @@ export function DevView() {
   const messages = data?.messages || []
   const joinRequests = messages.filter((m) => m.kind === 'join')
   const unreadJoin = joinRequests.filter((m) => !m.read).length
+  const reports = data?.reports || []
+  const pendingReports = reports.filter((r) => r.status === 'pendiente').length
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6">
@@ -144,6 +148,7 @@ export function DevView() {
           [
             ['resumen', t('summary'), TrendingUp],
             ['solicitudes', t('messagesTab'), MessageSquarePlus],
+            ['reportes', t('reportsTab'), ShieldAlert],
             ['negocios', t('businessesTab'), Building2],
             ['duenos', t('ownersTab'), KeyRound],
             ['ajustes', t('settingsTab'), Settings],
@@ -154,18 +159,22 @@ export function DevView() {
             {key === 'solicitudes' && unreadJoin > 0 && (
               <Badge className="ml-1.5 bg-red-600 text-white hover:bg-red-600">{unreadJoin}</Badge>
             )}
+            {key === 'reportes' && pendingReports > 0 && (
+              <Badge className="ml-1.5 bg-red-600 text-white hover:bg-red-600">{pendingReports}</Badge>
+            )}
           </Button>
         ))}
       </div>
 
       {/* Contenido */}
       {tab === 'resumen' && data && (
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
           {[
             { label: t('totalBusinesses'), value: data.businesses.length, Icon: Building2 },
             { label: t('totalProducts'), value: data.businesses.reduce((acc, b) => acc + b.products.length, 0), Icon: Package },
             { label: t('totalOwners'), value: owners.length, Icon: KeyRound },
             { label: t('totalMessages'), value: messages.length, sub: unreadJoin > 0 ? `${unreadJoin} ${t('unread')}` : undefined, Icon: MessageSquarePlus },
+            { label: t('totalReports'), value: pendingReports, sub: pendingReports > 0 ? t('reportActionNeeded') : undefined, Icon: Flag },
             { label: t('totalCategories'), value: data.categories.length, Icon: MapPin },
           ].map(({ label, value, sub, Icon }) => (
             <Card key={label}>
@@ -191,6 +200,16 @@ export function DevView() {
           data={data}
           onReload={reload}
           onDelete={(id, name) => setDeleteTarget({ kind: 'message', id, name })}
+        />
+      )}
+
+      {tab === 'reportes' && data && (
+        <ReportsTab
+          data={data}
+          onReload={reload}
+          onDeleteReport={(id, name) => setDeleteTarget({ kind: 'report', id, name })}
+          onDeleteBusiness={(b) => setDeleteTarget({ kind: 'business', id: b.id, name: b.name })}
+          toast={toast}
         />
       )}
 
@@ -367,6 +386,101 @@ function MessagesTab({
   )
 }
 
+// ---------- Reportes de estafa ----------
+// El desarrollador evalúa cada reporte: puede revisar el negocio en su
+// ficha, descartar el reporte (marcarlo revisado) o eliminar el negocio
+// reportado junto con sus productos y sus reportes (en cascada).
+function ReportsTab({
+  data, onReload, onDeleteReport, onDeleteBusiness, toast,
+}: {
+  data: AdminData
+  onReload: () => Promise<void>
+  onDeleteReport: (id: string, name: string) => void
+  onDeleteBusiness: (b: { id: string; name: string }) => void
+  toast: ReturnType<typeof useToast>['toast']
+}) {
+  const { t } = useLang()
+  const [filter, setFilter] = useState<'pendiente' | 'revisado' | 'all'>('pendiente')
+  const reports = data.reports.filter((r) => filter === 'all' || r.status === filter)
+
+  async function markReviewed(id: string) {
+    try {
+      await api(`/api/admin/reports/${id}`, 'PUT', { status: 'revisado' })
+      toast({ description: t('reportReviewedOk') })
+      await onReload()
+    } catch {
+      toast({ description: t('errorSaving'), variant: 'destructive' })
+    }
+  }
+
+  return (
+    <div className="mt-6">
+      <p className="mb-3 text-sm text-muted-foreground">{t('reportsHint')}</p>
+      <div className="mb-3 flex flex-wrap gap-2">
+        {(
+          [
+            ['pendiente', t('reportStatusPending')],
+            ['revisado', t('reportStatusReviewed')],
+            ['all', t('messagesTab')],
+          ] as ['pendiente' | 'revisado' | 'all', string][]
+        ).map(([key, label]) => (
+          <Button key={key} variant={filter === key ? 'default' : 'outline'} size="sm" className={filter === key ? 'bg-amber-600 hover:bg-amber-700' : ''} onClick={() => setFilter(key)}>
+            {label}
+          </Button>
+        ))}
+      </div>
+      <div className="max-h-[36rem] space-y-3 overflow-y-auto rounded-lg pr-1">
+        {reports.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{t('noReports')}</p>}
+        {reports.map((r) => (
+          <Card key={r.id} className={r.status === 'pendiente' ? 'border-red-300 bg-red-50/40 dark:border-red-900/60 dark:bg-red-950/20' : ''}>
+            <CardContent className="p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                {r.status === 'pendiente' ? (
+                  <Badge className="bg-red-600 text-white hover:bg-red-600">
+                    <Flag className="mr-1 h-3 w-3" /> {t('reportStatusPending')}
+                  </Badge>
+                ) : (
+                  <Badge variant="secondary">
+                    <Check className="mr-1 h-3 w-3" /> {t('reportStatusReviewed')}
+                  </Badge>
+                )}
+                <h3 className="font-semibold">{r.business.name}</h3>
+                {!r.business.active && <Badge variant="secondary">OFF</Badge>}
+                <span className="text-xs text-muted-foreground">
+                  {new Date(r.createdAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
+                </span>
+                <span className="text-xs text-muted-foreground">· {t('reportVisitor')}: {r.visitorId.slice(0, 8)}</span>
+              </div>
+              <p className="mt-2 whitespace-pre-line rounded-md bg-muted/60 p-3 text-sm leading-relaxed">{r.message}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => navigate({ view: 'business', slug: r.business.slug })}>
+                  <Eye className="mr-1.5 h-4 w-4" /> {t('reportViewBusiness')}
+                </Button>
+                {r.status === 'pendiente' && (
+                  <Button variant="outline" size="sm" onClick={() => void markReviewed(r.id)}>
+                    <Check className="mr-1.5 h-4 w-4" /> {t('reportMarkReviewed')}
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                  onClick={() => onDeleteBusiness(r.business)}
+                >
+                  <Trash2 className="mr-1.5 h-4 w-4" /> {t('reportDeleteBusiness')}
+                </Button>
+                <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => onDeleteReport(r.id, `${r.business.name} — ${t('reportsTab')}`)}>
+                  {t('delete')}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 // ---------- Negocios (activar/destacar/eliminar) ----------
 function BusinessesTab({
   data, onDelete, onReload, toast,
@@ -397,6 +511,11 @@ function BusinessesTab({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="truncate font-semibold">{pick(lang, b.name, b.nameEn)}</h3>
+                  {(data.reportCounts?.[b.id] ?? 0) > 0 && (
+                    <Badge className="bg-red-600 text-white hover:bg-red-600">
+                      <Flag className="mr-1 h-3 w-3" /> {t('reportedBadge')} ({data.reportCounts[b.id]})
+                    </Badge>
+                  )}
                   {b.featured && (
                     <Badge className="bg-amber-500 text-white hover:bg-amber-500">
                       <Crown className="mr-1 h-3 w-3" /> {t('featuredLabel')}

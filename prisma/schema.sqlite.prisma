@@ -103,6 +103,9 @@ model Business {
   products Product[]
   orders  Order[]
   owner   OwnerUser?
+  // Valoraciones y reportes de los visitantes (ver modelos al final).
+  ratings BusinessRating[]
+  reports BusinessReport[]
 }
 
 model Product {
@@ -157,4 +160,38 @@ model ContactMessage {
   kind      String   @default("general")
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
+}
+
+
+// Valoración de un negocio por un visitante anónimo (identificado con una
+// cookie propia, sin necesidad de cuenta). Una fila por visitante y negocio:
+// puede actualizar su nota. La media de todas las valoraciones recalcula el
+// rating del negocio, que define su posición en la página de inicio.
+model BusinessRating {
+  id         String   @id @default(cuid())
+  businessId String
+  visitorId  String
+  // Puntuación de 1 a 5 estrellas.
+  stars      Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, visitorId])
+}
+
+// Reporte de estafa: el visitante explica al desarrollador por qué considera
+// una estafa el negocio. El reporte llega al panel del desarrollador para
+// evaluar si elimina el negocio o descarta el reporte.
+model BusinessReport {
+  id         String   @id @default(cuid())
+  businessId String
+  visitorId  String
+  message    String
+  // pendiente | revisado
+  status     String   @default("pendiente")
+  createdAt  DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 }

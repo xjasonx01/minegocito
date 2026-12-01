@@ -1,10 +1,12 @@
 'use client'
 
 import { useCallback, useState } from 'react'
-import { ArrowLeft, Clock, Globe, Instagram, Mail, MapPin, MessageCircle, Minus, Package, Phone, Facebook, Plus, Send, ShoppingCart } from 'lucide-react'
+import { ArrowLeft, Check, Clock, Flag, Globe, Instagram, Loader2, Mail, MapPin, MessageCircle, Minus, Package, Phone, Facebook, Plus, Send, ShoppingCart, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Textarea } from '@/components/ui/textarea'
 import { useLang } from '@/lib/lang-context'
 import { useCart } from '@/lib/cart-store'
 import { useToast } from '@/hooks/use-toast'
@@ -85,6 +87,16 @@ export function BusinessView({ business, onBack }: Props) {
         <p className="mt-4 text-sm leading-relaxed text-foreground/90 sm:text-base">
           {pick(lang, business.description, business.descriptionEn)}
         </p>
+
+        {/* Valoración y reporte de visitantes: el visitante puntúa el negocio
+            (la media recalculada ordena el inicio) o lo reporta como estafa;
+            el desarrollador evalúa cada reporte y decide si lo elimina. */}
+        <Card className="mt-6">
+          <CardContent className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center">
+            <RateBusiness business={business} />
+            <ReportBusiness business={business} />
+          </CardContent>
+        </Card>
 
         {/* Datos de contacto */}
         {hasContactInfo && (
@@ -212,6 +224,165 @@ export function BusinessView({ business, onBack }: Props) {
 
       {/* Panel del carrito con el botón de Comprar por WhatsApp */}
       <CartSheet business={business} open={cartOpen} onOpenChange={setCartOpen} />
+    </div>
+  )
+}
+
+// ---------- Valoración de visitantes ----------
+// Puntuación de 1 a 5 estrellas. Cada visitante (identificado con una cookie
+// anónima, sin necesidad de cuenta) valora el negocio y puede cambiar su
+// nota. El servidor recalcula la media y la guarda en el negocio: los mejor
+// valorados suben en la página de inicio.
+function RateBusiness({ business }: { business: Business }) {
+  const { t } = useLang()
+  const { toast } = useToast()
+  const [avg, setAvg] = useState(business.rating)
+  const [count, setCount] = useState(business.ratingCount ?? 0)
+  const [myStars, setMyStars] = useState(0)
+  const [sent, setSent] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  async function rate(stars: number) {
+    if (busy) return
+    setBusy(true)
+    setMyStars(stars)
+    try {
+      const res = await fetch(`/api/public/businesses/${business.slug}/rate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stars }),
+      })
+      const json = (await res.json().catch(() => ({}))) as { rating?: number; ratingCount?: number }
+      if (!res.ok) throw new Error('rate_failed')
+      setAvg(json.rating ?? avg)
+      setCount(json.ratingCount ?? count)
+      setSent(true)
+      toast({ description: t('rateThanks') })
+    } catch {
+      setMyStars(0)
+      toast({ description: t('rateError'), variant: 'destructive' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="min-w-0 flex-1">
+      <h3 className="font-semibold">{t('rateTitle')}</h3>
+      <p className="mt-0.5 text-xs text-muted-foreground">{t('rateHint')}</p>
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        <div className="flex" role="radiogroup" aria-label={t('rateTitle')}>
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button
+              key={n}
+              type="button"
+              role="radio"
+              aria-checked={myStars === n}
+              aria-label={`${n}/5`}
+              disabled={busy}
+              className="p-0.5 transition-transform hover:scale-110 disabled:opacity-60"
+              onClick={() => void rate(n)}
+            >
+              <Star
+                className={
+                  'h-6 w-6 transition-colors ' +
+                  (n <= myStars
+                    ? 'fill-amber-400 text-amber-400'
+                    : 'text-muted-foreground/50 hover:fill-amber-200 hover:text-amber-300')
+                }
+              />
+            </button>
+          ))}
+        </div>
+        <span className="text-sm font-bold text-amber-600">{avg.toFixed(1)}</span>
+        <span className="text-xs text-muted-foreground">
+          {count > 0 ? `(${fillTemplate(t('ratingCount'), { n: count })})` : t('rateFirst')}
+        </span>
+        {sent && <Check className="h-4 w-4 text-emerald-600" aria-hidden />}
+      </div>
+    </div>
+  )
+}
+
+// ---------- Reporte de estafa ----------
+// El botón abre un diálogo donde el visitante le explica al desarrollador por
+// qué considera una estafa el negocio. El reporte queda registrado en el
+// panel del desarrollador para evaluar si eliminar o no el negocio.
+function ReportBusiness({ business }: { business: Business }) {
+  const { t } = useLang()
+  const { toast } = useToast()
+  const [open, setOpen] = useState(false)
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (busy) return
+    setBusy(true)
+    try {
+      const res = await fetch(`/api/public/businesses/${business.slug}/report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message }),
+      })
+      const json = (await res.json().catch(() => ({}))) as { error?: string }
+      if (res.ok) {
+        setOpen(false)
+        setMessage('')
+        toast({ description: t('reportSent') })
+      } else if (json.error === 'already_reported') {
+        setOpen(false)
+        toast({ description: t('reportAlreadySent') })
+      } else {
+        toast({ description: t('reportError'), variant: 'destructive' })
+      }
+    } catch {
+      toast({ description: t('reportError'), variant: 'destructive' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="shrink-0 sm:border-l sm:border-border sm:pl-5">
+      <Button
+        variant="outline"
+        size="sm"
+        className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/60 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+        onClick={() => setOpen(true)}
+      >
+        <Flag className="mr-1.5 h-4 w-4" /> {t('reportBusiness')}
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Flag className="h-5 w-5 text-red-600" /> {t('reportTitle')}
+            </DialogTitle>
+            <DialogDescription>{t('reportDesc')}</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-4" onSubmit={submit}>
+            <Textarea
+              required
+              rows={4}
+              maxLength={2000}
+              placeholder={t('reportPlaceholder')}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              aria-label={t('yourMessage')}
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                {t('cancel')}
+              </Button>
+              <Button type="submit" className="bg-red-600 hover:bg-red-700" disabled={busy}>
+                {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                <Flag className="mr-1.5 h-4 w-4" /> {t('reportSend')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

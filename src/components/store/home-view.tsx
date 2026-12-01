@@ -8,7 +8,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { useLang } from '@/lib/lang-context'
 import { BusinessCard, CategoryIcon } from '@/components/store/ui-bits'
 import { navigate } from '@/components/store/ui-bits'
-import { pick, type PublicData } from '@/components/store/types'
+import { pick, type Business, type PublicData } from '@/components/store/types'
 
 type Props = {
   data: PublicData
@@ -20,8 +20,14 @@ export function HomeView({ data, onOpenBusiness, onExplore }: Props) {
   const { lang, t } = useLang()
   const [q, setQ] = useState('')
 
-  const featured = data.businesses.filter((b) => b.featured).slice(0, 6)
-  const rest = data.businesses.filter((b) => !b.featured)
+  // Orden por valoración de los visitantes: los negocios mejor rankeados
+  // aparecen al principio de la página de inicio (a igual media, el que más
+  // valoraciones tenga). Los destacados también se ordenan por nota entre
+  // ellos dentro de "En tendencia".
+  const byRating = (a: Business, b: Business) =>
+    b.rating - a.rating || (b.ratingCount ?? 0) - (a.ratingCount ?? 0)
+  const featured = data.businesses.filter((b) => b.featured).sort(byRating).slice(0, 6)
+  const rest = data.businesses.filter((b) => !b.featured).sort(byRating)
 
   function submitSearch() {
     if (!q.trim()) return

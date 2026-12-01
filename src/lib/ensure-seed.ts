@@ -72,6 +72,79 @@ async function ensureBusinessColumns() {
   // Tabla Order (bandeja de pedidos del dueño). Igual que las columnas
   // nuevas, se crea sin pasos manuales de migración al desplegar.
   await ensureOrderTable(isPostgres)
+  // Tablas nuevas de esta versión: valoraciones de visitantes
+  // (BusinessRating) y reportes de estafa (BusinessReport). También se crean
+  // de forma idempotente para desplegar sin pasos manuales de migración.
+  await ensureRatingReportTables(isPostgres)
+}
+
+// Crea las tablas "BusinessRating" y "BusinessReport" si todavía no existen
+// (despliegues sobre bases ya creadas con versiones anteriores). El DDL
+// replica el que generaría `prisma db push`, así que las dos vías son
+// intercambiables.
+async function ensureRatingReportTables(isPostgres: boolean) {
+  if (isPostgres) {
+    await db.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "BusinessRating" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "businessId" TEXT NOT NULL,
+      "visitorId" TEXT NOT NULL,
+      "stars" INTEGER NOT NULL,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`)
+    try {
+      await db.$executeRawUnsafe(`ALTER TABLE "BusinessRating" ADD CONSTRAINT "BusinessRating_businessId_fkey" FOREIGN KEY ("businessId") REFERENCES "Business"("id") ON DELETE CASCADE ON UPDATE CASCADE`)
+    } catch (e) {
+      const msg = String((e as { message?: string })?.message || e)
+      if (!msg.toLowerCase().includes('already exists')) throw e
+    }
+    await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "BusinessRating_businessId_visitorId_key" ON "BusinessRating"("businessId", "visitorId")`)
+    await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "BusinessRating_businessId_idx" ON "BusinessRating"("businessId")`)
+
+    await db.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "BusinessReport" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "businessId" TEXT NOT NULL,
+      "visitorId" TEXT NOT NULL,
+      "message" TEXT NOT NULL,
+      "status" TEXT NOT NULL DEFAULT 'pendiente',
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`)
+    try {
+      await db.$executeRawUnsafe(`ALTER TABLE "BusinessReport" ADD CONSTRAINT "BusinessReport_businessId_fkey" FOREIGN KEY ("businessId") REFERENCES "Business"("id") ON DELETE CASCADE ON UPDATE CASCADE`)
+    } catch (e) {
+      const msg = String((e as { message?: string })?.message || e)
+      if (!msg.toLowerCase().includes('already exists')) throw e
+    }
+    await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "BusinessReport_businessId_idx" ON "BusinessReport"("businessId")`)
+  } else {
+    try {
+      await db.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "BusinessRating" (
+        "id" TEXT NOT NULL PRIMARY KEY,
+        "businessId" TEXT NOT NULL,
+        "visitorId" TEXT NOT NULL,
+        "stars" INTEGER NOT NULL,
+        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "BusinessRating_businessId_fkey" FOREIGN KEY ("businessId") REFERENCES "Business"("id") ON DELETE CASCADE ON UPDATE CASCADE
+      )`)
+      await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "BusinessRating_businessId_visitorId_key" ON "BusinessRating"("businessId", "visitorId")`)
+      await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "BusinessRating_businessId_idx" ON "BusinessRating"("businessId")`)
+
+      await db.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "BusinessReport" (
+        "id" TEXT NOT NULL PRIMARY KEY,
+        "businessId" TEXT NOT NULL,
+        "visitorId" TEXT NOT NULL,
+        "message" TEXT NOT NULL,
+        "status" TEXT NOT NULL DEFAULT 'pendiente',
+        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "BusinessReport_businessId_fkey" FOREIGN KEY ("businessId") REFERENCES "Business"("id") ON DELETE CASCADE ON UPDATE CASCADE
+      )`)
+      await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "BusinessReport_businessId_idx" ON "BusinessReport"("businessId")`)
+    } catch (e) {
+      const msg = String((e as { message?: string })?.message || e)
+      if (!msg.toLowerCase().includes('already exists')) throw e
+    }
+  }
 }
 
 // Crea la tabla "Order" si todavía no existe (despliegues sobre bases ya
