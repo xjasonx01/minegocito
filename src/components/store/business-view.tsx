@@ -1,7 +1,8 @@
 'use client'
 
-import { useCallback, useState } from 'react'
-import { ArrowLeft, Check, Clock, Flag, Globe, Instagram, Loader2, Mail, MapPin, MessageCircle, Minus, Package, Phone, Facebook, Plus, Send, ShoppingCart, Star } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ArrowLeft, Check, Clock, Flag, Globe, Instagram, Loader2, Mail, MapPin, MessageCircle, Minus, Package, Phone, Facebook, Plus, Send, ShoppingCart, Star, X, ZoomIn } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
@@ -40,6 +41,15 @@ export function BusinessView({ business, onBack }: Props) {
     business.website || business.instagram || business.facebook ||
     business.whatsappGroup || business.telegramGroup)
   const hasMap = !!(business.address || (typeof business.lat === 'number' && typeof business.lng === 'number'))
+
+  // Catálogo ordenado por valoración de los visitantes: los productos con más
+  // estrellas aparecen al principio de la ficha del negocio; a igual nota
+  // manda el orden que definió el dueño (sortOrder). El servidor ya envía el
+  // catálogo ordenado, esto lo refuerza en el cliente tras valorar un
+  // producto sin recargar.
+  const sortedProducts = [...business.products].sort(
+    (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || a.sortOrder - b.sortOrder,
+  )
 
   return (
     <div className="flex flex-col">
@@ -198,7 +208,7 @@ export function BusinessView({ business, onBack }: Props) {
           <p className="mt-4 text-sm text-muted-foreground">{t('productsEmpty')}</p>
         ) : (
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {business.products.map((p) => (
+            {sortedProducts.map((p) => (
               <ProductCard key={p.id} product={p} fallbackCurrency={business.currency} qty={cart.qtyOf(p.id)} onAdd={cart.add} onSetQty={cart.setQty} />
             ))}
           </div>
@@ -393,6 +403,9 @@ function ReportBusiness({ business }: { business: Business }) {
 // Cada producto se muestra y cobra en SU propia moneda y, si el dueño definió
 // venta mayorista, al llegar a la cantidad N el precio por unidad baja y se
 // avisa al comprador con una notificación y el precio tachado en el carrito.
+// Tocar la foto (o el nombre) abre la ficha del producto: foto grande,
+// descripción completa, valoración por estrellas y la foto ampliada a
+// pantalla completa al volver a tocarla.
 function ProductCard({
   product,
   fallbackCurrency,
@@ -415,6 +428,12 @@ function ProductCard({
   const atMax = qty >= maxQty
   const soldOut = product.stock === 0
   const remaining = Math.max(0, maxQty - qty)
+
+  // Estado local de la valoración del producto: se actualiza al valorar desde
+  // la ficha para que las estrellas de la tarjeta queden al día sin recargar.
+  const [detailOpen, setDetailOpen] = useState(false)
+  const [rating, setRating] = useState(product.rating ?? 0)
+  const [ratingCount, setRatingCount] = useState(product.ratingCount ?? 0)
 
   // Configuración mayorista del producto (cantidad N y precio por unidad)
   const wsQty = product.wholesaleQty
@@ -478,12 +497,18 @@ function ProductCard({
 
   return (
     <Card className="flex h-full flex-col overflow-hidden transition-shadow hover:shadow-md">
-      <div className="aspect-[16/10] w-full overflow-hidden bg-muted">
+      {/* La foto abre la ficha del producto (foto grande + descripción completa) */}
+      <button
+        type="button"
+        className="group relative block aspect-[16/10] w-full overflow-hidden bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+        onClick={() => setDetailOpen(true)}
+        aria-label={`${name} — ${t('productDetails')}`}
+      >
         {product.imageUrl ? (
           <img
             src={product.imageUrl}
             alt={name}
-            className="h-full w-full object-cover"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
             loading="lazy"
           />
         ) : (
@@ -491,14 +516,31 @@ function ProductCard({
             <Package className="h-8 w-8" />
           </div>
         )}
-      </div>
+        <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
+          <ZoomIn className="h-3.5 w-3.5" /> {t('productDetails')}
+        </span>
+      </button>
       <CardContent className="flex flex-1 flex-col space-y-1 p-4">
         <div className="flex items-start justify-between gap-2">
-          <h3 className="font-semibold leading-snug">{name}</h3>
+          <h3 className="font-semibold leading-snug">
+            <button
+              type="button"
+              className="text-left transition-colors hover:text-amber-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              onClick={() => setDetailOpen(true)}
+            >
+              {name}
+            </button>
+          </h3>
           <span className="whitespace-nowrap font-bold text-amber-600">{formatPrice(unit, currency)}</span>
         </div>
+        {/* Estrellas del producto: la media de los visitantes y cuántos valoraron */}
+        {(ratingCount > 0 || (rating ?? 0) > 0) && (
+          <div className="flex items-center">
+            <Stars value={rating} count={ratingCount} />
+          </div>
+        )}
         {pick(lang, product.description, product.descriptionEn) && (
-          <p className="text-xs leading-relaxed text-muted-foreground">
+          <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
             {pick(lang, product.description, product.descriptionEn)}
           </p>
         )}
@@ -552,6 +594,309 @@ function ProductCard({
           )}
         </div>
       </CardContent>
+
+      {/* Ficha del producto: foto grande, descripción completa y valoración */}
+      <ProductDetailDialog
+        open={detailOpen}
+        onOpenChange={setDetailOpen}
+        product={product}
+        name={name}
+        currency={currency}
+        qty={qty}
+        atMax={atMax}
+        soldOut={!!soldOut}
+        unit={unit}
+        stockHint={stockHint}
+        wholesaleHint={wholesaleHint}
+        onAddOne={addOne}
+        onChangeQty={changeQty}
+        rating={rating}
+        ratingCount={ratingCount}
+        onRated={(r, c) => {
+          setRating(r)
+          setRatingCount(c)
+        }}
+      />
     </Card>
+  )
+}
+
+// ---------- Ficha del producto ----------
+// Diálogo con la vista ampliada del producto: foto grande (tocarla de nuevo
+// la abre a pantalla completa), descripción completa, precio con su moneda,
+// disponibilidad, oferta mayorista, controles del carrito y valoración por
+// estrellas. Valorar recalcula la media y ordena el catálogo.
+function ProductDetailDialog({
+  open,
+  onOpenChange,
+  product,
+  name,
+  currency,
+  qty,
+  atMax,
+  soldOut,
+  unit,
+  stockHint,
+  wholesaleHint,
+  onAddOne,
+  onChangeQty,
+  rating,
+  ratingCount,
+  onRated,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  product: Product
+  name: string
+  currency: string
+  qty: number
+  atMax: boolean
+  soldOut: boolean
+  unit: number
+  stockHint: string
+  wholesaleHint: string | null
+  onAddOne: () => void
+  onChangeQty: (next: number) => void
+  rating: number
+  ratingCount: number
+  onRated: (rating: number, ratingCount: number) => void
+}) {
+  const { lang, t } = useLang()
+  const { toast } = useToast()
+  const [zoom, setZoom] = useState(false)
+  const [myStars, setMyStars] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const inCart = qty > 0
+  const description = pick(lang, product.description, product.descriptionEn)
+
+  async function rate(stars: number) {
+    if (busy) return
+    setBusy(true)
+    setMyStars(stars)
+    try {
+      const res = await fetch(`/api/public/products/${product.id}/rate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stars }),
+      })
+      const json = (await res.json().catch(() => ({}))) as { rating?: number; ratingCount?: number }
+      if (!res.ok) throw new Error('rate_failed')
+      onRated(json.rating ?? rating, json.ratingCount ?? ratingCount)
+      toast({ description: t('productRateThanks') })
+    } catch {
+      setMyStars(0)
+      toast({ description: t('rateError'), variant: 'destructive' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) setZoom(false)
+        onOpenChange(o)
+      }}
+    >
+      {/* La X de cierre se destaca sobre la foto. block: el grid base de
+          DialogContent comprime la fila de la foto (min-content 0) y la foto
+          terminaría tapando el contenido inferior; en flujo normal todo
+          queda apilado y el diálogo entero hace scroll. */}
+      <DialogContent className="block max-h-[90vh] gap-0 overflow-y-auto p-0 sm:max-w-lg [&>button]:rounded-full [&>button]:bg-black/60 [&>button]:p-1.5 [&>button]:text-white [&>button]:opacity-100">
+        {/* Foto grande: tocarla la amplia a pantalla completa. El tope de 45vh
+            deja a la vista el principio de los detalles en pantallas bajas. */}
+        <div className="relative aspect-square max-h-[45vh] w-full overflow-hidden bg-muted">
+          {product.imageUrl ? (
+            <button
+              type="button"
+              className="block h-full w-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500"
+              onClick={() => setZoom(true)}
+              aria-label={t('productDetailHint')}
+            >
+              <img src={product.imageUrl} alt={name} className="h-full w-full object-contain" />
+            </button>
+          ) : (
+            <div className="flex h-full items-center justify-center text-muted-foreground">
+              <Package className="h-12 w-12" />
+            </div>
+          )}
+          {product.imageUrl && (
+            <span className="pointer-events-none absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-[11px] font-medium text-white backdrop-blur">
+              <ZoomIn className="h-3.5 w-3.5" /> {t('productDetailHint')}
+            </span>
+          )}
+        </div>
+
+        <div className="space-y-4 p-5">
+          {/* Nombre + precio en la moneda del producto */}
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="text-lg font-bold leading-snug">{name}</h2>
+            <span className="whitespace-nowrap text-lg font-bold text-amber-600">{formatPrice(unit, currency)}</span>
+          </div>
+
+          {/* Estrellas: media recibida + widget para valorar (1-5) */}
+          <div className="rounded-lg border bg-muted/40 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold">{t('productRateTitle')}</h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">{t('productRateHint')}</p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Stars value={rating} count={ratingCount} />
+              </div>
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <div className="flex" role="radiogroup" aria-label={t('productRateTitle')}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    role="radio"
+                    aria-checked={myStars === n}
+                    aria-label={`${n}/5`}
+                    disabled={busy}
+                    className="p-0.5 transition-transform hover:scale-110 disabled:opacity-60"
+                    onClick={() => void rate(n)}
+                  >
+                    <Star
+                      className={
+                        'h-6 w-6 transition-colors ' +
+                        (n <= myStars
+                          ? 'fill-amber-400 text-amber-400'
+                          : 'text-muted-foreground/50 hover:fill-amber-200 hover:text-amber-300')
+                      }
+                    />
+                  </button>
+                ))}
+              </div>
+              {myStars > 0 && <Check className="h-4 w-4 text-emerald-600" aria-hidden />}
+              {ratingCount === 0 && myStars === 0 && (
+                <span className="text-xs text-muted-foreground">{t('productNoRating')}</span>
+              )}
+            </div>
+          </div>
+
+          {/* Descripción completa */}
+          {description && (
+            <div>
+              <h3 className="text-sm font-semibold">{t('productDescriptionTitle')}</h3>
+              <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-foreground/90">{description}</p>
+            </div>
+          )}
+
+          {/* Disponibilidad + oferta mayorista */}
+          <div className="space-y-1 text-sm">
+            <p className="text-muted-foreground">{stockHint}</p>
+            {wholesaleHint && (
+              <p className="font-medium text-emerald-600 dark:text-emerald-400">{wholesaleHint}</p>
+            )}
+          </div>
+
+          {/* Agregar al carrito / ajustar cantidad (misma lógica que la tarjeta) */}
+          <div className="flex items-center justify-between gap-3 border-t pt-4">
+            {inCart ? (
+              <>
+                <span className="text-sm font-bold text-amber-700 dark:text-amber-400">
+                  {qty} × {formatPrice(unit, currency)}
+                </span>
+                <div
+                  className="flex items-center gap-1 rounded-full border border-amber-500/60 bg-amber-500/10 p-1"
+                  aria-label={`${name} — ${t('cartQtyLabel')}`}
+                >
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 rounded-full hover:bg-amber-500/20"
+                    onClick={() => onChangeQty(qty - 1)}
+                    aria-label={t('cartDecrease')}
+                  >
+                    <Minus className="h-4 w-4" />
+                  </Button>
+                  <span className="min-w-6 text-center text-sm font-bold text-amber-700 dark:text-amber-400">{qty}</span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 rounded-full hover:bg-amber-500/20"
+                    onClick={() => onChangeQty(qty + 1)}
+                    disabled={atMax}
+                    aria-label={atMax ? t('stockMaxReached') : t('cartIncrease')}
+                  >
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
+              </>
+            ) : soldOut ? (
+              <>
+                <span className="text-sm text-muted-foreground">{stockHint}</span>
+                <Button variant="outline" disabled className="opacity-60">
+                  {t('stockSoldOut')}
+                </Button>
+              </>
+            ) : (
+              <>
+                <span className="text-sm text-muted-foreground">{stockHint}</span>
+                <Button
+                  className="bg-amber-500 font-semibold text-white hover:bg-amber-600"
+                  onClick={onAddOne}
+                >
+                  <Plus className="mr-1.5 h-4 w-4" /> {t('addToCart')}
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Foto ampliada a pantalla completa: tocar en cualquier parte la cierra */}
+        {zoom && product.imageUrl && (
+          <ProductZoom url={product.imageUrl} alt={name} onClose={() => setZoom(false)} />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// ---------- Foto ampliada (lightbox) ----------
+// Capa a pantalla completa sobre el diálogo de la ficha: la foto se muestra
+// lo más grande posible y se cierra tocando en cualquier parte, con la X o
+// con la tecla Escape. Se monta en un portal sobre document.body porque el
+// DialogContent de Radix lleva un transform y un "fixed" dentro de un
+// ancestro transformado no cubriría toda la pantalla.
+function ProductZoom({ url, alt, onClose }: { url: string; alt: string; onClose: () => void }) {
+  const { t } = useLang()
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('productZoomClose')}
+    >
+      <img
+        src={url}
+        alt={alt}
+        className="max-h-full max-w-full object-contain"
+        onClick={(e) => e.stopPropagation()}
+      />
+      <Button
+        variant="secondary"
+        size="icon"
+        className="absolute right-4 top-4"
+        onClick={onClose}
+        aria-label={t('productZoomClose')}
+      >
+        <X className="h-5 w-5" />
+      </Button>
+    </div>,
+    document.body,
   )
 }
