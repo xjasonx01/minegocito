@@ -295,6 +295,24 @@ const es = {
   noReports: 'No hay reportes todavía.',
   reportedBadge: 'Reportado',
   totalReports: 'Reportes pendientes',
+  // Teléfono de contacto en la solicitud de publicación: el número por el
+  // que el desarrollador avisa al aspirante que ya puede entrar al panel.
+  joinPhone: 'Número de contacto (WhatsApp)',
+  joinPhonePh: 'Ej.: +53 5 123 4567',
+  joinPhoneHint: 'Te avisaremos por este número cuando tu cuenta esté lista para entrar al panel y crear tu negocio.',
+  // Aviso al aspirante desde el panel del desarrollador
+  notifyPanelReady: 'Avisar por WhatsApp',
+  notifyPanelReadyText: '¡Hola {name}! Tu solicitud fue aprobada: ya puedes entrar a https://minegocito.onrender.com/#/panel y crear tu negocio en Minegocito.',
+  noPhoneSaved: 'Sin número guardado',
+  // Ficha de producto: detalle, foto ampliada y valoración por estrellas
+  productDetails: 'Ver detalle',
+  productDetailHint: 'Toca la foto para ampliarla',
+  productZoomClose: 'Cerrar foto ampliada',
+  productRateTitle: 'Valora este producto',
+  productRateHint: 'Tu puntuación ordena el catálogo: los productos mejor valorados aparecen primero.',
+  productRateThanks: '¡Gracias por valorar este producto!',
+  productNoRating: 'Aún sin valorar',
+  productDescriptionTitle: 'Descripción',
 }
 
 export type Dict = typeof es
@@ -590,6 +608,24 @@ const en: Dict = {
   noReports: 'No reports yet.',
   reportedBadge: 'Reported',
   totalReports: 'Pending reports',
+  // Contact phone in the join request: the number the developer uses to let
+  // the applicant know they can enter the owner panel.
+  joinPhone: 'Contact number (WhatsApp)',
+  joinPhonePh: 'E.g.: +53 5 123 4567',
+  joinPhoneHint: 'We will contact you on this number when your account is ready so you can enter the panel and create your business.',
+  // Notify the applicant from the developer panel
+  notifyPanelReady: 'Notify via WhatsApp',
+  notifyPanelReadyText: 'Hi {name}! Your request was approved: you can now sign in at https://minegocito.onrender.com/#/panel and create your business on Minegocito.',
+  noPhoneSaved: 'No number saved',
+  // Product details: zoomable photo and star ratings
+  productDetails: 'View details',
+  productDetailHint: 'Tap the photo to zoom in',
+  productZoomClose: 'Close zoomed photo',
+  productRateTitle: 'Rate this product',
+  productRateHint: 'Your score orders the catalog: top-rated products appear first.',
+  productRateThanks: 'Thanks for rating this product!',
+  productNoRating: 'Not rated yet',
+  productDescriptionTitle: 'Description',
 }
 
 export const DICTS: Record<Lang, Dict> = { es, en }
