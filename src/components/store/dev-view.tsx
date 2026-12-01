@@ -8,8 +8,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   ArrowLeft, Building2, Check, Crown, Eye, Flag, KeyRound, Loader2, MapPin,
-  MessageSquarePlus, Package, Settings, Shield, ShieldAlert, Store, Trash2,
-  TrendingUp, UserRoundPlus,
+  MessageCircle, MessageSquarePlus, Package, Phone, Settings, Shield, ShieldAlert,
+  Store, Trash2, TrendingUp, UserRoundPlus,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -26,7 +26,7 @@ import { useToast } from '@/hooks/use-toast'
 import { useLang } from '@/lib/lang-context'
 import { PasswordInput } from '@/components/store/password-input'
 import { navigate } from '@/components/store/ui-bits'
-import { pick, type AdminData } from '@/components/store/types'
+import { fillTemplate, pick, type AdminData } from '@/components/store/types'
 
 // ---------- cliente API ----------
 async function api<T = Record<string, unknown>>(path: string, method: string, body?: unknown): Promise<T> {
@@ -363,15 +363,43 @@ function MessagesTab({
                 )}
                 <h3 className="font-semibold">{m.name}</h3>
                 <span className="text-sm text-muted-foreground">· {m.contact}</span>
+                {m.kind === 'join' && m.phone && (
+                  <span className="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+                    <Phone className="h-3.5 w-3.5" /> {m.phone}
+                  </span>
+                )}
+                {m.kind === 'join' && !m.phone && (
+                  <span className="text-xs text-muted-foreground">· {t('noPhoneSaved')}</span>
+                )}
                 <span className="text-xs text-muted-foreground">
                   {new Date(m.createdAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
                 </span>
               </div>
               <p className="mt-2 whitespace-pre-line text-sm leading-relaxed">{m.message}</p>
-              <div className="mt-3 flex gap-2">
+              <div className="mt-3 flex flex-wrap gap-2">
                 {!m.read && (
                   <Button variant="outline" size="sm" onClick={() => void markRead(m.id)}>
                     {t('markRead')}
+                  </Button>
+                )}
+                {/* Aviso al aspirante: abre WhatsApp con el número que dejó en
+                    su solicitud y un mensaje pre-escrito para decirle que ya
+                    puede entrar al panel y crear su negocio. */}
+                {m.kind === 'join' && m.phone && (
+                  <Button
+                    asChild
+                    size="sm"
+                    className="bg-emerald-600 text-white hover:bg-emerald-700"
+                  >
+                    <a
+                      href={`https://wa.me/${m.phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                        fillTemplate(t('notifyPanelReadyText'), { name: m.name }),
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <MessageCircle className="mr-1.5 h-4 w-4" /> {t('notifyPanelReady')}
+                    </a>
                   </Button>
                 )}
                 <Button variant="outline" size="sm" className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 dark:hover:text-red-400" onClick={() => onDelete(m.id, m.name)}>
