@@ -76,6 +76,13 @@ async function ensureBusinessColumns() {
   // (BusinessRating) y reportes de estafa (BusinessReport). También se crean
   // de forma idempotente para desplegar sin pasos manuales de migración.
   await ensureRatingReportTables(isPostgres)
+  // Columnas nuevas de esta versión: media de estrellas por producto
+  // (Product.rating) y teléfono de contacto en las solicitudes de negocios
+  // (ContactMessage.phone). Se añaden de forma idempotente.
+  await ensureColumns('Product', [['rating', isPostgres ? 'DOUBLE PRECISION' : 'REAL']], isPostgres)
+  await ensureColumns('ContactMessage', [['phone', 'TEXT']], isPostgres)
+  // Tabla nueva de esta versión: valoraciones de productos (ProductRating).
+  await ensureProductRatingTable(isPostgres)
 }
 
 // Crea las tablas "BusinessRating" y "BusinessReport" si todavía no existen
@@ -187,6 +194,47 @@ async function ensureOrderTable(isPostgres: boolean) {
         CONSTRAINT "Order_businessId_fkey" FOREIGN KEY ("businessId") REFERENCES "Business"("id") ON DELETE CASCADE ON UPDATE CASCADE
       )`)
       await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "Order_businessId_idx" ON "Order"("businessId")`)
+    } catch (e) {
+      const msg = String((e as { message?: string })?.message || e)
+      if (!msg.toLowerCase().includes('already exists')) throw e
+    }
+  }
+}
+
+// Crea la tabla "ProductRating" (valoraciones de productos por visitantes) si
+// todavía no existe. El DDL replica el que generaría `prisma db push`, así
+// que las dos vías son intercambiables.
+async function ensureProductRatingTable(isPostgres: boolean) {
+  if (isPostgres) {
+    await db.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "ProductRating" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "productId" TEXT NOT NULL,
+      "visitorId" TEXT NOT NULL,
+      "stars" INTEGER NOT NULL,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`)
+    try {
+      await db.$executeRawUnsafe(`ALTER TABLE "ProductRating" ADD CONSTRAINT "ProductRating_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product"("id") ON DELETE CASCADE ON UPDATE CASCADE`)
+    } catch (e) {
+      const msg = String((e as { message?: string })?.message || e)
+      if (!msg.toLowerCase().includes('already exists')) throw e
+    }
+    await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "ProductRating_productId_visitorId_key" ON "ProductRating"("productId", "visitorId")`)
+    await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "ProductRating_productId_idx" ON "ProductRating"("productId")`)
+  } else {
+    try {
+      await db.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "ProductRating" (
+        "id" TEXT NOT NULL PRIMARY KEY,
+        "productId" TEXT NOT NULL,
+        "visitorId" TEXT NOT NULL,
+        "stars" INTEGER NOT NULL,
+        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "ProductRating_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product"("id") ON DELETE CASCADE ON UPDATE CASCADE
+      )`)
+      await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "ProductRating_productId_visitorId_key" ON "ProductRating"("productId", "visitorId")`)
+      await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "ProductRating_productId_idx" ON "ProductRating"("productId")`)
     } catch (e) {
       const msg = String((e as { message?: string })?.message || e)
       if (!msg.toLowerCase().includes('already exists')) throw e
