@@ -80,6 +80,8 @@ export type Business = {
   lat: number | null
   lng: number | null
   rating: number
+  /** Valoraciones de visitantes recibidas (0 = aún sin valorar: rating inicial del directorio) */
+  ratingCount?: number
   featured: boolean
   delivery: boolean
   /** Moneda por defecto para los productos NUEVOS del negocio: CUP | USD | EUR */
@@ -110,8 +112,30 @@ export type PublicData = {
   businesses: Business[]
 }
 
+// Reporte de estafa tal y como llega al panel del desarrollador (con el
+// negocio reportado incrustado).
+export type BusinessReportRow = {
+  id: string
+  businessId: string
+  visitorId: string
+  message: string
+  /** pendiente | revisado */
+  status: string
+  createdAt: string
+  business: {
+    id: string
+    slug: string
+    name: string
+    active: boolean
+  }
+}
+
 export type AdminData = PublicData & {
   messages: ContactMessage[]
+  /** Reportes de estafa, más recientes primero */
+  reports: BusinessReportRow[]
+  /** Reportes pendientes por negocio: { [businessId]: cantidad } */
+  reportCounts: Record<string, number>
 }
 
 // Localización flexible del contenido

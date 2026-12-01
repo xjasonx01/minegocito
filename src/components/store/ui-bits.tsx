@@ -24,11 +24,15 @@ export function CategoryIcon({ icon, className }: { icon: string | null; classNa
 }
 
 // ---------- Estrellas de valoración ----------
-export function Stars({ value, className = '' }: { value: number; className?: string }) {
+// count = valoraciones de visitantes recibidas; se muestra junto a la media.
+export function Stars({ value, count, className = '' }: { value: number; count?: number; className?: string }) {
   return (
     <span className={`inline-flex items-center gap-1 ${className}`} aria-label={`${value}/5`}>
       <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
       <span className="text-sm font-medium">{value.toFixed(1)}</span>
+      {typeof count === 'number' && count > 0 && (
+        <span className="text-xs text-muted-foreground">({count})</span>
+      )}
     </span>
   )
 }
@@ -120,7 +124,7 @@ export function BusinessCard({ business, onOpen }: { business: Business; onOpen:
       <div className="space-y-1.5 p-4">
         <div className="flex items-start justify-between gap-2">
           <h3 className="line-clamp-1 font-semibold group-hover:text-amber-600">{pick(lang, business.name, business.nameEn)}</h3>
-          <Stars value={business.rating} />
+          <Stars value={business.rating} count={business.ratingCount} />
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1">
