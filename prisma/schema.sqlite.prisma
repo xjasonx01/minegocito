@@ -127,11 +127,15 @@ model Product {
   // se cobra wholesalePrice por unidad (menor que price). null = sin mayorista.
   wholesaleQty   Int?
   wholesalePrice Float?
+  // Media de las estrellas (1-5) que los visitantes le dieron al producto.
+  // Define el orden del catálogo: los mejor valorados aparecen primero.
+  rating        Float    @default(0)
   imageUrl      String?
   sortOrder     Int      @default(0)
   active        Boolean  @default(true)
 
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  ratings  ProductRating[]
 }
 
 model Order {
@@ -156,6 +160,10 @@ model ContactMessage {
   id        String   @id @default(cuid())
   name      String
   contact   String
+  // Teléfono (con WhatsApp) que deja el aspirante a dueño en su solicitud:
+  // es el número por el que el desarrollador le avisa que ya puede entrar al
+  // panel (#/panel) y crear su negocio.
+  phone     String?
   message   String
   kind      String   @default("general")
   read      Boolean  @default(false)
@@ -194,4 +202,22 @@ model BusinessReport {
   createdAt  DateTime @default(now())
 
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+}
+
+// Valoración de un PRODUCTO por un visitante anónimo (misma cookie que las
+// valoraciones de negocios, sin necesidad de cuenta). Una fila por visitante
+// y producto: puede actualizar su nota. La media recalcula Product.rating,
+// que ordena el catálogo: los productos con más estrellas aparecen primero.
+model ProductRating {
+  id         String   @id @default(cuid())
+  productId  String
+  visitorId  String
+  // Puntuación de 1 a 5 estrellas.
+  stars      Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, visitorId])
 }
