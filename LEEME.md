@@ -1,5 +1,35 @@
 # Minegocito — Carrito, stock, bandeja de pedidos, moneda por producto, mayorista y accesibilidad
 
+## Novedades: teléfono en la solicitud, ficha de producto con foto ampliada y estrellas por producto
+
+- **Número de contacto en la solicitud** — en «Publica tu negocio» el
+  aspirante deja además su **número de WhatsApp (obligatorio)**. Es el
+  teléfono por el que el desarrollador le avisa que ya puede entrar a
+  `minegocito.onrender.com/#/panel` y crear su negocio. En el panel del
+  desarrollador (#/desarrollador → Solicitudes) cada solicitud muestra el
+  número y un botón **«Avisar por WhatsApp»** que abre el chat con un
+  mensaje pre-escrito de aprobación.
+- **Ficha de producto** — al tocar la foto (o el nombre) de un producto del
+  catálogo se abre su ficha: foto grande, descripción completa, precio en su
+  moneda, disponibilidad, oferta mayorista y controles del carrito. Volviendo
+  a tocar la foto, esta se amplía **a pantalla completa** (se cierra tocando
+  en cualquier parte, con la X o con Escape).
+- **Estrellas por producto** — cada visitante puede valorar los productos de
+  1 a 5 estrellas (una valoración por visitante y producto, sin cuenta: la
+  misma cookie anónima de los negocios). La media recalcula `Product.rating`
+  y **ordena el catálogo de cada negocio: los mejor valorados aparecen
+  primero**; a igual nota manda el orden que definió el dueño. La tarjeta
+  muestra las estrellas junto a la media y la cantidad de valoraciones.
+- **Lupa visible en modo oscuro** — el botón de búsqueda de la página de
+  inicio tenía el icono casi negro en modo oscuro (`primary-foreground` se
+  invierte al oscurecer); ahora es **blanco fijo** y el campo de búsqueda se
+  mantiene blanco con texto oscuro legible en los dos temas.
+
+Migración: nada que hacer a mano. La primera petición añade las columnas
+`Product.rating` y `ContactMessage.phone` y crea la tabla `ProductRating`
+(idempotente, en PostgreSQL/Neon y en SQLite), igual que las versiones
+anteriores. Los productos existentes quedan con rating 0 (sin valorar).
+
 Con estos archivos tu app mantiene tres funcionalidades que trabajan juntas y
 suma tres mejoras nuevas:
 

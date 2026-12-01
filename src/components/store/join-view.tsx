@@ -5,7 +5,7 @@
 
 import { useState } from 'react'
 import {
-  KeyRound, Loader2, Mail, MapPin, MessageCircle, Rocket, Send, Store,
+  KeyRound, Loader2, Mail, MapPin, MessageCircle, Phone, Rocket, Send, Store,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -25,7 +25,7 @@ export function JoinView({ siteName, settings }: Props) {
   const { lang, t } = useLang()
   const { toast } = useToast()
   const [sending, setSending] = useState(false)
-  const [form, setForm] = useState({ name: '', contact: '', message: '' })
+  const [form, setForm] = useState({ name: '', contact: '', phone: '', message: '' })
 
   const devPhone = (settings?.contactPhone || '').replace(/[^0-9+]/g, '').replace(/^\+/, '')
   const devEmail = settings?.contactEmail || ''
@@ -49,7 +49,7 @@ export function JoinView({ siteName, settings }: Props) {
       })
       if (res.ok) {
         toast({ description: t('joinSent') })
-        setForm({ name: '', contact: '', message: '' })
+        setForm({ name: '', contact: '', phone: '', message: '' })
       } else {
         toast({ description: t('errorSaving'), variant: 'destructive' })
       }
@@ -185,6 +185,24 @@ export function JoinView({ siteName, settings }: Props) {
                   value={form.contact}
                   onChange={(e) => setForm({ ...form, contact: e.target.value })}
                 />
+              </div>
+              {/* Número de contacto obligatorio: es el teléfono por el que el
+                  desarrollador avisa al aspirante que ya puede entrar al
+                  panel (#/panel) y crear su negocio. */}
+              <div className="space-y-1.5">
+                <Label htmlFor="join-phone" className="flex items-center gap-1.5">
+                  <Phone className="h-3.5 w-3.5 text-amber-600" /> {t('joinPhone')} *
+                </Label>
+                <Input
+                  id="join-phone"
+                  type="tel"
+                  required
+                  inputMode="tel"
+                  placeholder={t('joinPhonePh')}
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                />
+                <p className="text-xs leading-snug text-muted-foreground">{t('joinPhoneHint')}</p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="join-message">{t('yourMessage')} *</Label>
