@@ -265,6 +265,36 @@ const es = {
   accessActive: 'Acceso activo',
   accessDeactivated: 'Acceso desactivado',
   resetPass: 'Restablecer contraseña',
+  // Valoraciones de visitantes (recalculan la media y ordenan el inicio)
+  rateTitle: 'Valora este negocio',
+  rateHint: '¿Lo visitaste o le compraste? Tu puntuación ordena el inicio: los mejor valorados aparecen primero.',
+  rateFirst: 'Sé el primero en valorarlo',
+  rateThanks: '¡Gracias por tu valoración!',
+  rateError: 'No se pudo guardar tu valoración. Inténtalo de nuevo.',
+  ratingCount: '{n} valoraciones',
+  // Reporte de estafa desde la ficha del negocio
+  reportBusiness: 'Reportar',
+  reportTitle: 'Reportar este negocio como estafa',
+  reportDesc: 'Cuéntale al desarrollador qué pasó. Él revisará tu reporte y decidirá si elimina o no este negocio del directorio.',
+  reportPlaceholder: 'Explica por qué crees que es una estafa. Ej.: pagué un producto y nunca lo enviaron…',
+  reportSend: 'Enviar reporte',
+  reportSent: '¡Reporte enviado! El desarrollador lo revisará y decidirá qué hacer.',
+  reportAlreadySent: 'Ya enviaste un reporte para este negocio. El desarrollador lo está revisando.',
+  reportError: 'No se pudo enviar el reporte. Inténtalo de nuevo.',
+  // Reportes en el panel del desarrollador
+  reportsTab: 'Reportes',
+  reportsHint: 'Visitantes que marcan un negocio como posible estafa. Evalúa cada caso: revisa el negocio, descarta el reporte o elimina el negocio.',
+  reportStatusPending: 'Pendiente',
+  reportStatusReviewed: 'Revisado',
+  reportMarkReviewed: 'Descartar reporte',
+  reportReviewedOk: 'Reporte descartado.',
+  reportDeleteBusiness: 'Eliminar negocio',
+  reportViewBusiness: 'Ver negocio',
+  reportVisitor: 'Visitante',
+  reportActionNeeded: 'requieren revisión',
+  noReports: 'No hay reportes todavía.',
+  reportedBadge: 'Reportado',
+  totalReports: 'Reportes pendientes',
 }
 
 export type Dict = typeof es
@@ -530,6 +560,36 @@ const en: Dict = {
   accessActive: 'Access active',
   accessDeactivated: 'Access deactivated',
   resetPass: 'Reset password',
+  // Visitor ratings (they recalculate the average and order the homepage)
+  rateTitle: 'Rate this business',
+  rateHint: 'Visited it or bought something? Your score orders the homepage: top-rated businesses appear first.',
+  rateFirst: 'Be the first to rate it',
+  rateThanks: 'Thanks for your rating!',
+  rateError: 'Could not save your rating. Please try again.',
+  ratingCount: '{n} ratings',
+  // Scam report from the business page
+  reportBusiness: 'Report',
+  reportTitle: 'Report this business as a scam',
+  reportDesc: 'Tell the developer what happened. They will review your report and decide whether to remove this business from the directory or not.',
+  reportPlaceholder: "Explain why you think it's a scam. E.g.: I paid for a product and it never arrived…",
+  reportSend: 'Send report',
+  reportSent: 'Report sent! The developer will review it and decide what to do.',
+  reportAlreadySent: 'You already reported this business. The developer is reviewing it.',
+  reportError: 'Could not send the report. Please try again.',
+  // Reports in the developer panel
+  reportsTab: 'Reports',
+  reportsHint: 'Visitors flagging a business as a possible scam. Evaluate each case: check the business, dismiss the report or delete the business.',
+  reportStatusPending: 'Pending',
+  reportStatusReviewed: 'Reviewed',
+  reportMarkReviewed: 'Dismiss report',
+  reportReviewedOk: 'Report dismissed.',
+  reportDeleteBusiness: 'Delete business',
+  reportViewBusiness: 'View business',
+  reportVisitor: 'Visitor',
+  reportActionNeeded: 'need review',
+  noReports: 'No reports yet.',
+  reportedBadge: 'Reported',
+  totalReports: 'Pending reports',
 }
 
 export const DICTS: Record<Lang, Dict> = { es, en }
