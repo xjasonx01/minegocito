@@ -23,7 +23,14 @@ export async function GET() {
       include: {
         category: true,
         municipality: { include: { province: true } },
-        products: { where: { active: true }, orderBy: { sortOrder: 'asc' } },
+        // Catálogo ordenado por la media de estrellas de los visitantes: los
+        // productos mejor valorados aparecen primero; a igual nota manda el
+        // orden que definió el dueño.
+        products: {
+          where: { active: true },
+          orderBy: [{ rating: 'desc' }, { sortOrder: 'asc' }],
+          include: { _count: { select: { ratings: true } } },
+        },
         // Valoraciones de visitantes: la media ya vive en Business.rating y
         // aquí llevamos la cantidad para mostrar "4.8 (12 valoraciones)".
         _count: { select: { ratings: true } },
@@ -35,10 +42,15 @@ export async function GET() {
   for (const row of settingsRows) settings[row.key] = row.value
 
   // ratingCount junto a la media permite ordenar el inicio por nota y
-  // desempatar por cantidad de valoraciones.
+  // desempatar por cantidad de valoraciones. Cada producto llega con su
+  // ratingCount para mostrar "4.5 (3)" junto a sus estrellas.
   const businessesWithCount = businesses.map((b) => ({
     ...b,
     ratingCount: b._count.ratings,
+    products: b.products.map((p) => {
+      const { _count, ...rest } = p
+      return { ...rest, ratingCount: _count.ratings }
+    }),
   }))
 
   return NextResponse.json({ settings, categories, provinces, businesses: businessesWithCount })
