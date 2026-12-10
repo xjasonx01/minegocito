@@ -159,16 +159,19 @@ export function isCurrency(v: unknown): v is Currency {
   return typeof v === 'string' && (CURRENCIES as readonly string[]).includes(v)
 }
 
+// El símbolo $ es el mismo para CUP y USD, así que TODOS los importes llevan
+// el código de la moneda después del monto: "$1.500 CUP" y "$30 USD" nunca se
+// confunden. El euro ya se distingue solo con su símbolo ("25 €").
 export function formatPrice(n: number, currency: string = 'CUP'): string {
   const rounded = Math.round(n)
   const amount = rounded.toLocaleString('es-ES').replace(/,/g, '.')
   switch (currency) {
     case 'USD':
-      return `$${amount}`
+      return `$${amount} USD`
     case 'EUR':
       return `${amount} €`
     default:
-      return `${amount} CUP`
+      return `$${amount} CUP`
   }
 }
 
@@ -179,7 +182,7 @@ export function fillTemplate(template: string, vars: Record<string, string | num
   )
 }
 
-/** "1.500 CUP + 5 USD": totales agrupados por moneda, para carritos con
+/** "$1.500 CUP + $45 USD": totales agrupados por moneda, para carritos con
  *  productos vendidos en monedas distintas. */
 export function formatTotalsByCurrency(totals: Record<string, number>): string {
   return Object.entries(totals)

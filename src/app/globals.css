@@ -119,4 +119,13 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* En móviles ningún elemento puede empujar la página más ancha que la
+     pantalla: con clip el contenido no genera desplazamiento horizontal ni
+     deja la franja vacía a la derecha (a diferencia de hidden, clip no crea
+     un contenedor desplazable y no rompe los elementos sticky). */
+  html,
+  body {
+    overflow-x: clip;
+    max-width: 100%;
+  }
 }

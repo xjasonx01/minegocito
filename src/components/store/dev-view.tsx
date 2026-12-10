@@ -7,16 +7,16 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import {
-  ArrowLeft, Building2, Check, Crown, Eye, Flag, KeyRound, Loader2, MapPin,
-  MessageCircle, MessageSquarePlus, Package, Phone, Settings, Shield, ShieldAlert,
-  Store, Trash2, TrendingUp, UserRoundPlus,
+  ArrowLeft, Building2, Check, Copy, Crown, Eye, Flag, KeyRound, Loader2, Lock, MapPin,
+  MessageCircle, MessageSquarePlus, Package, Phone, RotateCcw, Settings, Shield, ShieldAlert,
+  Store, Trash2, TrendingUp, UserRound, UserRoundPlus,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Switch } from '@/components/ui/switch'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -51,7 +51,22 @@ type OwnerRow = {
   createdAt: string
 }
 
-type Tab = 'resumen' | 'solicitudes' | 'reportes' | 'negocios' | 'duenos' | 'ajustes'
+// Solicitud «Olvidé mi contraseña» tal y como llega del panel del
+// desarrollador (con la cuenta del dueño y su negocio incrustados).
+type ResetRow = {
+  id: string
+  email: string
+  status: string
+  createdAt: string
+  resolvedAt: string | null
+  ownerId: string | null
+  ownerName: string | null
+  ownerActive: boolean | null
+  businessName: string | null
+  businessSlug: string | null
+}
+
+type Tab = 'resumen' | 'solicitudes' | 'reportes' | 'negocios' | 'duenos' | 'contrasenas' | 'ajustes'
 
 export function DevView() {
   const { t } = useLang()
@@ -60,18 +75,24 @@ export function DevView() {
   const [email, setEmail] = useState('')
   const [data, setData] = useState<AdminData | null>(null)
   const [owners, setOwners] = useState<OwnerRow[]>([])
+  const [resets, setResets] = useState<ResetRow[]>([])
   const [tab, setTab] = useState<Tab>('resumen')
   const [ownerDialog, setOwnerDialog] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<{ kind: 'business' | 'message' | 'owner' | 'report'; id: string; name: string } | null>(null)
+  // Reset de contraseña pendiente: desde la bandeja de solicitudes o directo
+  // desde la pestaña de dueños.
+  const [resetTarget, setResetTarget] = useState<{ kind: 'request'; row: ResetRow } | { kind: 'owner'; owner: OwnerRow } | null>(null)
 
   const reload = useCallback(async () => {
     try {
-      const [d, o] = await Promise.all([
+      const [d, o, r] = await Promise.all([
         api<AdminData>('/api/admin/data', 'GET'),
         api<{ owners: OwnerRow[] }>('/api/admin/owners', 'GET'),
+        api<{ resets: ResetRow[] }>('/api/admin/password-resets', 'GET'),
       ])
       setData(d)
       setOwners(o.owners)
+      setResets(r.resets)
       setAuthed(true)
     } catch {
       setAuthed(false)
@@ -126,6 +147,7 @@ export function DevView() {
   const unreadJoin = joinRequests.filter((m) => !m.read).length
   const reports = data?.reports || []
   const pendingReports = reports.filter((r) => r.status === 'pendiente').length
+  const pendingResets = resets.filter((r) => r.status === 'pendiente').length
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6">
@@ -150,7 +172,8 @@ export function DevView() {
             ['solicitudes', t('messagesTab'), MessageSquarePlus],
             ['reportes', t('reportsTab'), ShieldAlert],
             ['negocios', t('businessesTab'), Building2],
-            ['duenos', t('ownersTab'), KeyRound],
+            ['duenos', t('ownersTab'), UserRound],
+            ['contrasenas', t('resetsTab'), KeyRound],
             ['ajustes', t('settingsTab'), Settings],
           ] as [Tab, string, React.ComponentType<{ className?: string }>][]
         ).map(([key, label, Icon]) => (
@@ -161,6 +184,9 @@ export function DevView() {
             )}
             {key === 'reportes' && pendingReports > 0 && (
               <Badge className="ml-1.5 bg-red-600 text-white hover:bg-red-600">{pendingReports}</Badge>
+            )}
+            {key === 'contrasenas' && pendingResets > 0 && (
+              <Badge className="ml-1.5 bg-red-600 text-white hover:bg-red-600">{pendingResets}</Badge>
             )}
           </Button>
         ))}
@@ -228,6 +254,16 @@ export function DevView() {
           onNew={() => setOwnerDialog(true)}
           onReload={reload}
           onDelete={(o) => setDeleteTarget({ kind: 'owner', id: o.id, name: o.email })}
+          onReset={(o) => setResetTarget({ kind: 'owner', owner: o })}
+          toast={toast}
+        />
+      )}
+
+      {tab === 'contrasenas' && (
+        <ResetsTab
+          resets={resets}
+          onReset={(row) => setResetTarget({ kind: 'request', row })}
+          onReload={reload}
           toast={toast}
         />
       )}
@@ -242,6 +278,19 @@ export function DevView() {
             setOwnerDialog(false)
             await reload()
           }}
+        />
+      )}
+
+      {/* Diálogo: resetear la contraseña de un dueño (por solicitud o directo) */}
+      {resetTarget && (
+        <ResetDialog
+          target={resetTarget}
+          onClose={() => setResetTarget(null)}
+          onDone={async () => {
+            setResetTarget(null)
+            await reload()
+          }}
+          toast={toast}
         />
       )}
 
@@ -576,12 +625,13 @@ function BusinessesTab({
 
 // ---------- Dueños (cuentas de acceso) ----------
 function OwnersTab({
-  owners, onNew, onReload, onDelete, toast,
+  owners, onNew, onReload, onDelete, onReset, toast,
 }: {
   owners: OwnerRow[]
   onNew: () => void
   onReload: () => Promise<void>
   onDelete: (o: OwnerRow) => void
+  onReset: (o: OwnerRow) => void
   toast: ReturnType<typeof useToast>['toast']
 }) {
   const { t } = useLang()
@@ -627,7 +677,10 @@ function OwnersTab({
                   )}
                 </p>
               </div>
-              <div className="flex shrink-0 gap-2">
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => onReset(o)}>
+                  <KeyRound className="mr-1.5 h-4 w-4" /> {t('resetPass')}
+                </Button>
                 <Button variant="outline" size="sm" onClick={() => void toggle(o)}>
                   {o.active ? t('deactivate') : t('activate')}
                 </Button>
@@ -641,6 +694,261 @@ function OwnersTab({
       </div>
     </div>
   )
+}
+
+// ---------- Contraseñas (solicitudes «Olvidé mi contraseña») ----------
+// El dueño toca «¿Olvidaste tu contraseña?» en su acceso; la solicitud llega
+// aquí. El desarrollador la resuelve poniendo una contraseña temporal (se
+// muestra UNA sola vez para enviársela al dueño) o la descarta.
+function ResetsTab({
+  resets, onReset, onReload, toast,
+}: {
+  resets: ResetRow[]
+  onReset: (row: ResetRow) => void
+  onReload: () => Promise<void>
+  toast: ReturnType<typeof useToast>['toast']
+}) {
+  const { t } = useLang()
+  const [filter, setFilter] = useState<'pendiente' | 'resuelta' | 'descartada' | 'all'>('pendiente')
+  const filtered = resets.filter((r) => filter === 'all' || r.status === filter)
+
+  async function discard(row: ResetRow) {
+    try {
+      await api(`/api/admin/password-resets/${row.id}`, 'PUT', { action: 'discard' })
+      await onReload()
+    } catch {
+      toast({ description: t('errorSaving'), variant: 'destructive' })
+    }
+  }
+
+  function statusBadge(r: ResetRow) {
+    if (r.status === 'pendiente') {
+      return (
+        <Badge className="bg-red-600 text-white hover:bg-red-600">
+          <KeyRound className="mr-1 h-3 w-3" /> {t('resetStatusPending')}
+        </Badge>
+      )
+    }
+    if (r.status === 'resuelta') {
+      return (
+        <Badge variant="secondary">
+          <Check className="mr-1 h-3 w-3" /> {t('resetStatusResolved')}
+        </Badge>
+      )
+    }
+    return <Badge variant="outline">{t('resetStatusDiscarded')}</Badge>
+  }
+
+  return (
+    <div className="mt-6">
+      <p className="mb-3 text-sm text-muted-foreground">{t('resetsHint')}</p>
+      <div className="mb-3 flex flex-wrap gap-2">
+        {(
+          [
+            ['pendiente', t('resetStatusPending')],
+            ['resuelta', t('resetStatusResolved')],
+            ['descartada', t('resetStatusDiscarded')],
+            ['all', t('resetStatusAll')],
+          ] as ['pendiente' | 'resuelta' | 'descartada' | 'all', string][]
+        ).map(([key, label]) => (
+          <Button key={key} variant={filter === key ? 'default' : 'outline'} size="sm" className={filter === key ? 'bg-amber-600 hover:bg-amber-700' : ''} onClick={() => setFilter(key)}>
+            {label}
+          </Button>
+        ))}
+      </div>
+      <div className="max-h-[36rem] space-y-3 overflow-y-auto rounded-lg pr-1">
+        {filtered.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{t('noResets')}</p>}
+        {filtered.map((r) => (
+          <Card key={r.id} className={r.status === 'pendiente' ? 'border-amber-300 bg-amber-50/50 dark:border-amber-900/60 dark:bg-amber-950/30' : ''}>
+            <CardContent className="p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                {statusBadge(r)}
+                <h3 className="font-semibold">{r.email}</h3>
+                <span className="text-xs text-muted-foreground">
+                  {new Date(r.createdAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
+                </span>
+                {r.resolvedAt && r.status !== 'pendiente' && (
+                  <span className="text-xs text-muted-foreground">
+                    · {new Date(r.resolvedAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {r.ownerName ? (
+                  <>
+                    {r.ownerName} ·{' '}
+                    {r.businessName ? (
+                      <span>
+                        <Store className="mr-1 inline h-3 w-3 text-amber-600" />
+                        {r.businessName}
+                      </span>
+                    ) : (
+                      t('ownerNoBusinessYet')
+                    )}
+                    {r.ownerActive === false && ` · ${t('accessDeactivated')}`}
+                  </>
+                ) : (
+                  t('resetOwnerNotFound')
+                )}
+              </p>
+              {r.status === 'pendiente' && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    className="bg-amber-600 hover:bg-amber-700"
+                    onClick={() => onReset(r)}
+                  >
+                    <KeyRound className="mr-1.5 h-4 w-4" /> {t('resetPass')}
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => void discard(r)}>
+                    {t('resetDiscardAction')}
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ---------- Diálogo: resetear la contraseña ----------
+// Dos entradas: una solicitud de la bandeja (por el correo del dueño) o una
+// cuenta de la pestaña Dueños directamente. Genera una contraseña temporal
+// (editable), la aplica en el servidor y la muestra UNA sola vez para que
+// el desarrollador se la envíe al dueño. La cuenta y su negocio no se tocan.
+function ResetDialog({
+  target, onClose, onDone, toast,
+}: {
+  target: { kind: 'request'; row: ResetRow } | { kind: 'owner'; owner: OwnerRow }
+  onClose: () => void
+  onDone: () => Promise<void>
+  toast: ReturnType<typeof useToast>['toast']
+}) {
+  const { t } = useLang()
+  const [password, setPassword] = useState(() => generateTempPassword())
+  const [busy, setBusy] = useState(false)
+  // Tras el reset se muestra la contraseña definitiva una sola vez.
+  const [finalPassword, setFinalPassword] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  const ownerLabel = target.kind === 'request'
+    ? target.row.email
+    : target.owner.email
+  const ownerId = target.kind === 'owner' ? target.owner.id : target.row.ownerId
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (busy) return
+    setBusy(true)
+    try {
+      let result: string | null = null
+      if (target.kind === 'request') {
+        // El server acepta la contraseña elegida o genera una si viene vacía.
+        const r = await api<{ ok: true; password: string }>(
+          `/api/admin/password-resets/${target.row.id}`,
+          'PUT',
+          { action: 'reset', password: password.trim() },
+        )
+        result = r.password
+      } else {
+        await api<{ ok: true }>(`/api/admin/owners/${target.owner.id}`, 'PUT', { password: password.trim() })
+        result = password.trim()
+      }
+      // Muestra la pantalla de contraseña SIN cerrar el diálogo: el
+      // desarrollador la ve (y la copia) hasta que pulsa «Volver al acceso»,
+      // que es cuando se cierra y se recarga el panel.
+      setFinalPassword(result)
+    } catch (err) {
+      const msg = String(err)
+      toast({
+        description: msg.includes('owner_not_found') ? t('resetOwnerNotFound') : t('errorSaving'),
+        variant: 'destructive',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function copyPassword() {
+    if (!finalPassword) return
+    try {
+      await navigator.clipboard.writeText(finalPassword)
+      setCopied(true)
+      toast({ description: t('resetCopied') })
+    } catch {
+      // Sin acceso al portapapeles: la contraseña sigue visible para copiarla a mano.
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && (finalPassword ? void onDone() : onClose())}>
+      <DialogContent className="sm:max-w-md">
+        {finalPassword ? (
+          <>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Check className="h-5 w-5 text-emerald-600" /> {t('resetPass')}
+              </DialogTitle>
+              <DialogDescription>
+                {ownerLabel} · {t('resetDoneText')}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex items-center gap-2">
+              <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-3 py-2 font-mono text-base font-bold tracking-wide">
+                {finalPassword}
+              </code>
+              <Button variant="outline" size="icon" onClick={() => void copyPassword()} aria-label={t('resetCopied')} title={t('resetCopied')}>
+                <Copy className="h-4 w-4" />
+              </Button>
+            </div>
+            {copied && <p className="text-xs text-emerald-600 dark:text-emerald-400">{t('resetCopied')}</p>}
+            <DialogFooter>
+              <Button onClick={() => void onDone()}>{t('forgotPasswordClose')}</Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <KeyRound className="h-5 w-5 text-amber-600" /> {t('resetPass')}
+              </DialogTitle>
+              <DialogDescription>{ownerLabel}</DialogDescription>
+            </DialogHeader>
+            <form className="space-y-4" onSubmit={submit}>
+              <div className="space-y-1.5">
+                <Label htmlFor="reset-pass">{t('resetTempPassword')}</Label>
+                <div className="flex gap-2">
+                  <PasswordInput id="reset-pass" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required />
+                  <Button type="button" variant="outline" size="icon" className="shrink-0" onClick={() => setPassword(generateTempPassword())} aria-label={t('resetGenerate')} title={t('resetGenerate')}>
+                    <RotateCcw className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={onClose}>{t('cancel')}</Button>
+                <Button type="submit" className="bg-amber-600 hover:bg-amber-700" disabled={busy || ownerId === null}>
+                  {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {t('resetConfirm')}
+                </Button>
+              </DialogFooter>
+            </form>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// Contraseña temporal legible (misma idea que en la API): 10 caracteres sin
+// l/I/1/O/0 para que el dueño no se equivoque al escribirla.
+function generateTempPassword(): string {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'
+  let out = ''
+  for (let i = 0; i < 10; i++) {
+    out += alphabet[Math.floor(Math.random() * alphabet.length)]
+  }
+  return out
 }
 
 // ---------- Diálogo: crear cuenta de dueño ----------

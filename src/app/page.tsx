@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Loader2, MessageCircle, PlusCircle, Send, Store } from 'lucide-react'
+import { Home, Loader2, MessageCircle, PlusCircle, Search, Send, Store } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { LangProvider, useLang } from '@/lib/lang-context'
@@ -74,26 +74,33 @@ function AppShell() {
     <div className="flex min-h-screen flex-col">
       {/* Cabecera */}
       <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-3 px-4">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-2 px-4 sm:gap-3">
           <button
             type="button"
-            className="flex items-center gap-2 font-extrabold tracking-tight"
+            className="flex min-w-0 items-center gap-2 font-extrabold tracking-tight"
             onClick={() => navigate({ view: 'home' })}
             aria-label={siteName}
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 text-white">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 text-white">
               <Store className="h-4.5 w-4.5" />
             </span>
-            <span className="text-lg">{siteName}</span>
+            {/* En pantallas muy estrechas el nombre se trunca en vez de
+                desbordar la cabecera hacia la derecha */}
+            <span className="truncate text-base sm:text-lg">{siteName}</span>
           </button>
+          {/* Navegación compacta en móvil: iconos sin texto (igual que el
+              botón «Publicar») para que la cabecera quepa en cualquier
+              pantalla sin desbordar; las etiquetas aparecen desde sm. */}
           <nav className="flex items-center gap-1 sm:gap-2" aria-label="Principal">
-            <Button variant="ghost" size="sm" onClick={() => navigate({ view: 'home' })}>
-              {lang === 'en' ? 'Home' : 'Inicio'}
+            <Button variant="ghost" size="sm" className="px-2.5 sm:px-3" onClick={() => navigate({ view: 'home' })} aria-label={lang === 'en' ? 'Home' : 'Inicio'} title={lang === 'en' ? 'Home' : 'Inicio'}>
+              <Home className="h-4 w-4 sm:mr-1.5" />
+              <span className="hidden sm:inline">{lang === 'en' ? 'Home' : 'Inicio'}</span>
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => navigate({ view: 'list' })}>
-              {lang === 'en' ? 'Businesses' : 'Negocios'}
+            <Button variant="ghost" size="sm" className="px-2.5 sm:px-3" onClick={() => navigate({ view: 'list' })} aria-label={lang === 'en' ? 'Businesses' : 'Negocios'} title={lang === 'en' ? 'Businesses' : 'Negocios'}>
+              <Search className="h-4 w-4 sm:mr-1.5" />
+              <span className="hidden sm:inline">{lang === 'en' ? 'Businesses' : 'Negocios'}</span>
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => setLang(lang === 'es' ? 'en' : 'es')} aria-label="Language">
+            <Button variant="ghost" size="sm" className="px-2.5 sm:px-3" onClick={() => setLang(lang === 'es' ? 'en' : 'es')} aria-label="Language">
               {t('langLabel')}
             </Button>
             <ThemeToggle />

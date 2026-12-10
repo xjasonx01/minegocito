@@ -1,5 +1,53 @@
 # Minegocito — Carrito, stock, bandeja de pedidos, moneda por producto, mayorista y accesibilidad
 
+## Novedades: monedas sin confusión, pantalla completa en móvil y «Olvidé mi contraseña»
+
+- **Moneda siempre visible: `$X USD` y `$X CUP`** — el símbolo `$` es el mismo
+  para el peso cubano y el dólar, así que ahora **todos** los importes llevan
+  el código de la moneda después del monto: `$1.500 CUP` y `$30 USD` nunca se
+  confunden. El euro sigue con su símbolo (`25 €`). Aplica en todo: catálogo,
+  ficha de producto, carrito, barra flotante, mensaje de WhatsApp, bandeja de
+  pedidos, diálogo de venta y los totales agrupados (`$1.500 CUP + $45 USD`).
+  El cambio vive en `formatPrice` (`src/components/store/types.ts`), la única
+  función que pinta precios en la app.
+- **Pantalla completa en móvil (sin franja a la derecha)** — en los teléfonos
+  la página podía desplazarse unos píxeles hacia la derecha y dejaba ver una
+  franja vacía. Tres arreglos:
+  1. La **cabecera ya no desborda** en pantallas estrechas: «Inicio» y
+     «Negocios» son iconos sin texto en móvil (igual que «Publica tu
+     negocio») y las etiquetas aparecen desde pantallas medianas; el nombre
+     del sitio se trunca en vez de empujar la fila.
+  2. CSS global (`globals.css`): `overflow-x: clip` en `html` y `body` —
+     ningún elemento puede generar desplazamiento horizontal en ninguna
+     página ni panel.
+  3. `viewport` explícito con `viewport-fit=cover` en `layout.tsx` para que
+     la app ocupe todo el ancho del dispositivo, incluidas las zonas con
+     notch.
+- **«Olvidé mi contraseña» para los dueños** — en el acceso del dueño
+  (#/panel) hay un enlace **«¿Olvidaste tu contraseña?»**. Al tocarlo el
+  dueño deja su correo y se crea una **solicitud pendiente** que el
+  desarrollador ve en su panel (#/desarrollador → nueva pestaña
+  **«Contraseñas»**, con contador rojo de pendientes). Desde ahí el
+  desarrollador puede:
+  - **Restablecer contraseña**: genera una contraseña temporal legible
+    (10 caracteres, sin l/I/1/O/0) — editable antes de aplicar — y al
+    confirmar **la muestra una sola vez** con botón de copiar para enviársela
+    al dueño. La cuenta del dueño y **su vínculo con su negocito no se
+    tocan**: solo cambia la contraseña (y el acceso se reactiva si estaba
+    desactivado).
+  - **Descartar** la solicitud sin hacer nada.
+  Además, en la pestaña **«Dueños»** cada cuenta tiene un botón
+  «Restablecer contraseña» para el mismo reset directo, sin solicitud
+  previa. La ruta pública responde siempre igual exista o no el correo, para
+  que nadie pueda usarla para adivinar qué cuentas tienen acceso, y solo se
+  guarda **una solicitud pendiente por correo** (si el dueño insiste, se
+  renueva la fecha).
+
+Migración: nada que hacer a mano. La primera petición crea la tabla
+`PasswordResetRequest` (idempotente, en PostgreSQL/Neon y en SQLite), igual
+que las versiones anteriores. Los modelos están en los dos esquemas Prisma
+(`schema.prisma` y `schema.sqlite.prisma`).
+
 ## Novedades: teléfono en la solicitud, ficha de producto con foto ampliada y estrellas por producto
 
 - **Número de contacto en la solicitud** — en «Publica tu negocio» el

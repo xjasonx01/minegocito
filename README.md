@@ -40,6 +40,16 @@ precargados en `src/lib/seed-data.ts`:
 - WhatsApp: `+53 56098552` (botón que abre tu chat con un mensaje listo)
 - Telegram: `@jasonmh03` (botón que abre t.me/jasonmh03)
 
+## Olvidé mi contraseña (dueños)
+
+En el acceso del dueño (`/#/panel`) hay un enlace «¿Olvidaste tu
+contraseña?»: crea una solicitud que llega al **Panel del desarrollador**
+(`/#/desarrollador` → pestaña **Contraseñas**). Desde ahí puedes ponerle una
+contraseña temporal a la cuenta (se muestra una sola vez para enviársela al
+dueño) o descartar la solicitud. El reset solo cambia la contraseña: el dueño
+no pierde su negocio ni sus datos. También hay un botón «Restablecer
+contraseña» directo en la pestaña Dueños. Ver más detalles en `LEEME.md`.
+
 ## Cuenta de dueño de prueba
 
 Para probar el flujo completo (entrar → crear un negocio de prueba → verlo en
