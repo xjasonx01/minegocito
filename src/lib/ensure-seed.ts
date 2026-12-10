@@ -83,6 +83,9 @@ async function ensureBusinessColumns() {
   await ensureColumns('ContactMessage', [['phone', 'TEXT']], isPostgres)
   // Tabla nueva de esta versión: valoraciones de productos (ProductRating).
   await ensureProductRatingTable(isPostgres)
+  // Tabla nueva de esta versión: solicitudes «Olvidé mi contraseña» de los
+  // dueños (PasswordResetRequest). También se crea de forma idempotente.
+  await ensurePasswordResetTable(isPostgres)
 }
 
 // Crea las tablas "BusinessRating" y "BusinessReport" si todavía no existen
@@ -235,6 +238,38 @@ async function ensureProductRatingTable(isPostgres: boolean) {
       )`)
       await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "ProductRating_productId_visitorId_key" ON "ProductRating"("productId", "visitorId")`)
       await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "ProductRating_productId_idx" ON "ProductRating"("productId")`)
+    } catch (e) {
+      const msg = String((e as { message?: string })?.message || e)
+      if (!msg.toLowerCase().includes('already exists')) throw e
+    }
+  }
+}
+
+// Crea la tabla "PasswordResetRequest" (solicitudes «Olvidé mi contraseña»
+// de los dueños) si todavía no existe. El DDL replica el que generaría
+// `prisma db push`, así que las dos vías son intercambiables.
+async function ensurePasswordResetTable(isPostgres: boolean) {
+  if (isPostgres) {
+    await db.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "PasswordResetRequest" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "email" TEXT NOT NULL,
+      "status" TEXT NOT NULL DEFAULT 'pendiente',
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "resolvedAt" TIMESTAMP(3)
+    )`)
+    await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "PasswordResetRequest_email_idx" ON "PasswordResetRequest"("email")`)
+    await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "PasswordResetRequest_status_idx" ON "PasswordResetRequest"("status")`)
+  } else {
+    try {
+      await db.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "PasswordResetRequest" (
+        "id" TEXT NOT NULL PRIMARY KEY,
+        "email" TEXT NOT NULL,
+        "status" TEXT NOT NULL DEFAULT 'pendiente',
+        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "resolvedAt" DATETIME
+      )`)
+      await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "PasswordResetRequest_email_idx" ON "PasswordResetRequest"("email")`)
+      await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "PasswordResetRequest_status_idx" ON "PasswordResetRequest"("status")`)
     } catch (e) {
       const msg = String((e as { message?: string })?.message || e)
       if (!msg.toLowerCase().includes('already exists')) throw e

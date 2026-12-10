@@ -103,6 +103,7 @@ model Business {
   products Product[]
   orders  Order[]
   owner   OwnerUser?
+  // Valoraciones y reportes de los visitantes (ver modelos al final).
   ratings BusinessRating[]
   reports BusinessReport[]
 }
@@ -115,10 +116,19 @@ model Product {
   description   String?
   descriptionEn String?
   price         Float
+  // Moneda en la que se vende ESTE producto: CUP | USD | EUR. El dueño la
+  // elige por producto y puede editarla para cambiar la moneda de su stock;
+  // los productos anteriores a esta versión conservan la moneda del negocio.
   currency      String   @default("CUP")
+  // Stock disponible. null = producto único (se puede comprar 1 sola vez).
+  // N >= 1 = el comprador puede pedir hasta N unidades.
   stock         Int?
+  // Venta mayorista definida por el dueño: a partir de wholesaleQty unidades
+  // se cobra wholesalePrice por unidad (menor que price). null = sin mayorista.
   wholesaleQty   Int?
   wholesalePrice Float?
+  // Media de las estrellas (1-5) que los visitantes le dieron al producto.
+  // Define el orden del catálogo: los mejor valorados aparecen primero.
   rating        Float    @default(0)
   imageUrl      String?
   sortOrder     Int      @default(0)
@@ -131,10 +141,14 @@ model Product {
 model Order {
   id         String   @id @default(cuid())
   businessId String
+  // Copia (snapshot) de los productos pedidos: [{ productId, name, price, qty }]
+  // en JSON. Guarda nombre y precio del momento del pedido, aunque el dueño
+  // cambie después el catálogo.
   items      String
   total      Float
   buyerName  String?
   buyerNote  String?
+  // pendiente | vendido | cancelado ("concretado" en pedidos anteriores a la renombración)
   status     String   @default("pendiente")
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -146,6 +160,9 @@ model ContactMessage {
   id        String   @id @default(cuid())
   name      String
   contact   String
+  // Teléfono (con WhatsApp) que deja el aspirante a dueño en su solicitud:
+  // es el número por el que el desarrollador le avisa que ya puede entrar al
+  // panel (#/panel) y crear su negocio.
   phone     String?
   message   String
   kind      String   @default("general")
@@ -154,10 +171,15 @@ model ContactMessage {
 }
 
 
+// Valoración de un negocio por un visitante anónimo (identificado con una
+// cookie propia, sin necesidad de cuenta). Una fila por visitante y negocio:
+// puede actualizar su nota. La media de todas las valoraciones recalcula el
+// rating del negocio, que define su posición en la página de inicio.
 model BusinessRating {
   id         String   @id @default(cuid())
   businessId String
   visitorId  String
+  // Puntuación de 1 a 5 estrellas.
   stars      Int
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -167,21 +189,30 @@ model BusinessRating {
   @@unique([businessId, visitorId])
 }
 
+// Reporte de estafa: el visitante explica al desarrollador por qué considera
+// una estafa el negocio. El reporte llega al panel del desarrollador para
+// evaluar si elimina el negocio o descarta el reporte.
 model BusinessReport {
   id         String   @id @default(cuid())
   businessId String
   visitorId  String
   message    String
+  // pendiente | revisado
   status     String   @default("pendiente")
   createdAt  DateTime @default(now())
 
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 }
 
+// Valoración de un PRODUCTO por un visitante anónimo (misma cookie que las
+// valoraciones de negocios, sin necesidad de cuenta). Una fila por visitante
+// y producto: puede actualizar su nota. La media recalcula Product.rating,
+// que ordena el catálogo: los productos con más estrellas aparecen primero.
 model ProductRating {
   id         String   @id @default(cuid())
   productId  String
   visitorId  String
+  // Puntuación de 1 a 5 estrellas.
   stars      Int
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -191,9 +222,16 @@ model ProductRating {
   @@unique([productId, visitorId])
 }
 
+// Solicitud «Olvidé mi contraseña» de un dueño de negocio. Se crea cuando el
+// dueño toca el botón en su pantalla de acceso (#/panel); el desarrollador la
+// ve en su panel (#/desarrollador → Contraseñas) y desde ahí le pone una
+// contraseña temporal SIN tocar la cuenta ni el vínculo con su negocio.
+// No lleva clave foránea: va por el correo, así que sobrevive aunque la
+// cuenta se elimine y no bloquea nada al crearla.
 model PasswordResetRequest {
   id         String    @id @default(cuid())
   email      String
+  // pendiente | resuelta | descartada
   status     String    @default("pendiente")
   createdAt  DateTime  @default(now())
   resolvedAt DateTime?
