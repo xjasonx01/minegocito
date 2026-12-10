@@ -82,7 +82,7 @@ export function useHashRoute(): Route {
 export function BusinessCard({ business, onOpen }: { business: Business; onOpen: (slug: string) => void }) {
   const { lang, t } = useLang()
   // Cada producto puede venderse en su propia moneda: se muestra un "desde"
-  // por cada moneda presente en el catálogo (Ej.: Desde: 500 CUP + 2 USD).
+  // por cada moneda presente en el catálogo (Ej.: Desde: $500 CUP + $2 USD).
   const minByCurrency: Record<string, number> = {}
   for (const p of business.products) {
     const cur = p.currency || business.currency
