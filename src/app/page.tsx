@@ -12,6 +12,7 @@ import { BusinessView } from '@/components/store/business-view'
 import { JoinView } from '@/components/store/join-view'
 import { OwnerView } from '@/components/store/owner-view'
 import { DevView } from '@/components/store/dev-view'
+import { WelcomeCarousel } from '@/components/store/welcome-carousel'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { type PublicData } from '@/components/store/types'
 
@@ -213,6 +214,10 @@ function AppShell() {
           <p className="mt-6 text-xs text-muted-foreground">© {new Date().getFullYear()} {siteName}</p>
         </div>
       </footer>
+
+      {/* Ventana de bienvenida (carrusel): sale en cada entrada a la app,
+          salvo que el visitante haya marcado «No volver a mostrar». */}
+      <WelcomeCarousel siteName={siteName} />
     </div>
   )
 }
