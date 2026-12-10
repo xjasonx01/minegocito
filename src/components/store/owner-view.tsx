@@ -14,7 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -133,6 +133,9 @@ function OwnerLogin({
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
+  // «Olvidé mi contraseña»: crea una solicitud que el desarrollador ve en
+  // su panel y responde con una contraseña temporal.
+  const [forgotOpen, setForgotOpen] = useState(false)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -168,9 +171,101 @@ function OwnerLogin({
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {t('signIn')}
             </Button>
           </form>
+          <button
+            type="button"
+            className="mt-3 w-full text-center text-sm font-medium text-muted-foreground transition-colors hover:text-amber-600 hover:underline"
+            onClick={() => setForgotOpen(true)}
+          >
+            {t('forgotPassword')}
+          </button>
         </CardContent>
       </Card>
+      {forgotOpen && (
+        <ForgotPasswordDialog
+          initialEmail={email}
+          onClose={() => setForgotOpen(false)}
+          toast={toast}
+          t={t}
+        />
+      )}
     </div>
+  )
+}
+
+// ---------- Diálogo: olvidé mi contraseña ----------
+function ForgotPasswordDialog({
+  initialEmail,
+  onClose,
+  toast,
+  t,
+}: {
+  initialEmail: string
+  onClose: () => void
+  toast: ReturnType<typeof useToast>['toast']
+  t: (key: Parameters<ReturnType<typeof useLang>['t']>[0]) => string
+}) {
+  const [email, setEmail] = useState(initialEmail)
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (busy) return
+    setBusy(true)
+    try {
+      await api('/api/auth/owner/forgot-password', 'POST', { email })
+      setSent(true)
+    } catch {
+      // Solo puede fallar por un correo mal formado (la ruta responde ok
+      // exista o no la cuenta, para no revelar qué correos tienen acceso).
+      toast({
+        description: t('forgotPasswordText'),
+        variant: 'destructive',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        {sent ? (
+          <>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Lock className="h-5 w-5 text-emerald-600" /> {t('forgotPasswordSent')}
+              </DialogTitle>
+              <DialogDescription>{t('forgotPasswordSentText')}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button onClick={onClose}>{t('forgotPasswordClose')}</Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Lock className="h-5 w-5 text-amber-600" /> {t('forgotPasswordTitle')}
+              </DialogTitle>
+              <DialogDescription>{t('forgotPasswordText')}</DialogDescription>
+            </DialogHeader>
+            <form className="space-y-4" onSubmit={submit}>
+              <div className="space-y-1.5">
+                <Label htmlFor="forgot-email">{t('email')} *</Label>
+                <Input id="forgot-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={onClose}>{t('cancel')}</Button>
+                <Button type="submit" className="bg-amber-600 hover:bg-amber-700" disabled={busy}>
+                  {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {t('forgotPasswordSend')}
+                </Button>
+              </DialogFooter>
+            </form>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }
 
