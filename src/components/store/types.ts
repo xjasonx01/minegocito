@@ -163,15 +163,27 @@ export function isCurrency(v: unknown): v is Currency {
 // el código de la moneda después del monto: "$1.500 CUP" y "$30 USD" nunca se
 // confunden. El euro ya se distingue solo con su símbolo ("25 €").
 export function formatPrice(n: number, currency: string = 'CUP'): string {
-  const rounded = Math.round(n)
-  const amount = rounded.toLocaleString('es-ES').replace(/,/g, '.')
+  // Los decimales se muestran solo cuando importan: "$3 CUP" sigue igual,
+  // pero un producto de 2.85 se ve "$2.85 USD" en vez de redondearse a "$3".
+  // Se usa el punto como separador decimal, igual que el resto de la app.
+  const negative = Number.isFinite(n) && n < 0
+  const abs = Math.abs(n)
+  const cents = Math.round(abs * 100) % 100
+  let amount: string
+  if (Number.isFinite(n) && cents !== 0) {
+    const intPart = Math.trunc(abs).toLocaleString('es-ES').replace(/,/g, '.')
+    amount = `${intPart}.${String(cents).padStart(2, '0')}`
+  } else {
+    amount = Math.round(abs).toLocaleString('es-ES').replace(/,/g, '.')
+  }
+  const prefix = negative ? '-' : ''
   switch (currency) {
     case 'USD':
-      return `$${amount} USD`
+      return `${prefix}$${amount} USD`
     case 'EUR':
-      return `${amount} €`
+      return `${prefix}${amount} €`
     default:
-      return `$${amount} CUP`
+      return `${prefix}$${amount} CUP`
   }
 }
 
