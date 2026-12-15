@@ -821,14 +821,27 @@ function AccountCard({
 }
 
 // ---------- Diálogo de producto ----------
-// Formulario de crear/editar producto. Además de nombre, descripción, precio,
-// stock e imagen, permite:
+// Formulario de crear/editar producto. Además de nombre, descripción, precio
+// (con decimales: 2.85 se guarda tal cual, sin redondear), stock e imagen,
+// permite:
 //  - Moneda de venta del producto (CUP, USD o EUR): los productos nuevos
 //    nacen con la moneda por defecto del negocio, pero el dueño puede cambiar
 //    la de cada producto en cualquier momento (también del stock ya creado).
-//  - Venta mayorista: cantidad mínima y precio por unidad. Se validan juntas
-//    igual que en la API (normalizeWholesale): las dos casillas o ninguna,
-//    cantidad >= 2 y precio mayorista menor al precio normal.
+//  - Venta mayorista: cantidad mínima y precio por unidad (también con
+//    decimales). Se validan juntas igual que en la API (normalizeWholesale):
+//    las dos casillas o ninguna, cantidad >= 2 y precio mayorista menor al
+//    precio normal.
+
+// Normaliza lo que el dueño teclea en una casilla de precio: acepta coma o
+// punto como separador decimal ("2,85" → "2.85"), deja solo dígitos y un
+// único separador. El precio se guarda como TEXTO mientras se escribe para
+// que las casillas no rechacen "2." ni redondeen a números enteros.
+function normalizePriceInput(v: string): string {
+  const cleaned = v.replace(/,/g, '.').replace(/[^0-9.]/g, '')
+  const parts = cleaned.split('.')
+  return parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : cleaned
+}
+
 function ProductFormDialog({
   product, defaultCurrency, onClose, onSaved, toast, t,
 }: {
@@ -844,7 +857,10 @@ function ProductFormDialog({
   const [form, setForm] = useState(() => ({
     name: product?.name ?? '',
     description: product?.description ?? '',
-    price: product?.price ?? 0,
+    // Precio como TEXTO para poder escribir decimales ("2.85") sin que la
+    // casilla de números los rechace ni los redondee; se convierte a número
+    // solo al guardar (abajo, en el payload).
+    price: product?.price != null ? String(product.price) : '0',
     stock: product?.stock != null ? String(product.stock) : '',
     // Moneda de este producto: la que ya tenía, o la del negocio si es nuevo
     currency: product?.currency ?? defaultCurrency,
@@ -870,6 +886,8 @@ function ProductFormDialog({
     if (qtyFilled || priceFilled) {
       const q = Math.round(Number(form.wholesaleQty))
       const w = Number(form.wholesalePrice)
+      // Precio normal vigente (el que llega en este envío), igual que en el payload
+      const regularPrice = Math.max(0, Number(form.price) || 0)
       const valid =
         qtyFilled &&
         priceFilled &&
@@ -877,7 +895,7 @@ function ProductFormDialog({
         q >= 2 &&
         Number.isFinite(w) &&
         w >= 0 &&
-        w < form.price
+        w < regularPrice
       if (!valid) {
         toast({ description: t('ownerWholesaleInvalid'), variant: 'destructive' })
         return
@@ -932,7 +950,14 @@ function ProductFormDialog({
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="prod-price">{t('productPrice')} ({form.currency}) *</Label>
-              <Input id="prod-price" type="number" min={0} step={1} value={form.price} onChange={(e) => setForm({ ...form, price: Number(e.target.value) })} required />
+              <Input
+                id="prod-price"
+                type="text"
+                inputMode="decimal"
+                value={form.price}
+                onChange={(e) => setForm({ ...form, price: normalizePriceInput(e.target.value) })}
+                required
+              />
             </div>
             <div className="space-y-1.5">
               <Label>{t('prodCurrency')}</Label>
@@ -987,11 +1012,10 @@ function ProductFormDialog({
                 <Label htmlFor="prod-ws-price">{t('ownerWholesalePriceLabel')} ({form.currency})</Label>
                 <Input
                   id="prod-ws-price"
-                  type="number"
-                  min={0}
-                  step={1}
+                  type="text"
+                  inputMode="decimal"
                   value={form.wholesalePrice}
-                  onChange={(e) => setForm({ ...form, wholesalePrice: e.target.value })}
+                  onChange={(e) => setForm({ ...form, wholesalePrice: normalizePriceInput(e.target.value) })}
                 />
               </div>
             </div>
