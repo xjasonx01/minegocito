@@ -73,12 +73,12 @@ export type Business = {
   address: string | null
   phone: string | null
   whatsapp: string | null
-  whatsappGroup: string | null
-  telegramGroup: string | null
   email: string | null
   website: string | null
   instagram: string | null
   facebook: string | null
+  whatsappGroup: string | null
+  telegramGroup: string | null
   hours: string | null
   coverUrl: string | null
   lat: number | null
